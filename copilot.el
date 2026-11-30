@@ -2173,6 +2173,42 @@ Fetch the changes and notify the language server."
     (error
      (copilot--log 'error "Change fetch failed: %s" (error-message-string err)))))
 
+(defun copilot--on-clone-indirect-buffer ()
+  "Give a cloned indirect buffer a change tracker of its own.
+`make-indirect-buffer' copies the local variables of the base buffer
+into a clone, so the clone starts out holding the tracker of its base."
+  (when copilot--track-changes-id
+    (copilot--track-changes-forget-inherited)
+    (setq copilot--track-changes-id nil)
+    (when copilot-mode
+      (setq copilot--track-changes-id
+            (track-changes-register #'copilot--track-changes-signal)))))
+
+(defun copilot--track-changes-forget-inherited ()
+  "Drop the `track-changes' state the current buffer copied from its base.
+A clone shares the trackers and state objects of its base buffer, yet
+each buffer runs the change hooks for its own edits only.  The two then
+update the same objects from different histories, which trips the
+assertions of `track-changes-fetch'.  Every tracker the clone inherited
+belongs to the base buffer, so all of them are dropped.
+
+Do nothing once the buffer has trackers of its own, so that several
+functions on `clone-indirect-buffer-hook' can each call this."
+  (let ((base (buffer-base-buffer))
+        (trackers (buffer-local-value 'track-changes--trackers
+                                      (current-buffer))))
+    (when (and base trackers
+               (eq trackers
+                   (buffer-local-value 'track-changes--trackers base)))
+      (remove-hook 'before-change-functions #'track-changes--before t)
+      (remove-hook 'after-change-functions #'track-changes--after t)
+      (dolist (entry (buffer-local-variables))
+        (let ((variable (car-safe entry)))
+          (when (and variable
+                     (string-prefix-p "track-changes--"
+                                      (symbol-name variable)))
+            (kill-local-variable variable)))))))
+
 ;;
 ;; minor mode
 ;;
@@ -2330,6 +2366,7 @@ Use this for custom bindings in `copilot-mode'.")
   (add-hook 'window-selection-change-functions #'copilot--on-doc-focus nil 'local)
   (add-hook 'window-buffer-change-functions #'copilot--on-doc-focus nil 'local)
   (add-hook 'kill-buffer-hook #'copilot--on-doc-close nil 'local)
+  (add-hook 'clone-indirect-buffer-hook #'copilot--on-clone-indirect-buffer)
   (unless copilot--track-changes-id
     (setq copilot--track-changes-id
           (track-changes-register #'copilot--track-changes-signal)))

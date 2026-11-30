@@ -485,6 +485,8 @@ otherwise `copilot-nes-mode' produces no suggestions.
         (run-with-idle-timer 0 nil
                              #'copilot-nes--warn-without-copilot-mode
                              (current-buffer))
+        (add-hook 'clone-indirect-buffer-hook
+                  #'copilot-nes--on-clone-indirect-buffer)
         (unless copilot-nes--track-changes-id
           (setq copilot-nes--track-changes-id
                 (track-changes-register #'copilot-nes--on-change :nobefore t)))
@@ -495,6 +497,16 @@ otherwise `copilot-nes-mode' produces no suggestions.
       (track-changes-unregister copilot-nes--track-changes-id)
       (setq copilot-nes--track-changes-id nil))
     (remove-hook 'post-command-hook #'copilot-nes--post-command t)))
+
+(defun copilot-nes--on-clone-indirect-buffer ()
+  "Give a cloned indirect buffer a change tracker of its own.
+See `copilot--on-clone-indirect-buffer'."
+  (when copilot-nes--track-changes-id
+    (copilot--track-changes-forget-inherited)
+    (setq copilot-nes--track-changes-id nil)
+    (when copilot-nes-mode
+      (setq copilot-nes--track-changes-id
+            (track-changes-register #'copilot-nes--on-change :nobefore t)))))
 
 (provide 'copilot-nes)
 

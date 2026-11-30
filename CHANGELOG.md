@@ -2,6 +2,10 @@
 
 ## main (unreleased)
 
+### Bug Fixes
+
+- Give a cloned indirect buffer (as made by `org-capture`, `org-tree-to-indirect-buffer` or `clone-indirect-buffer`) its own change tracker. A clone used to share the tracker of its base buffer, so editing both left `track-changes` in an inconsistent state and raised `cl-assertion-failed` errors from a timer, after which the buffer stopped being synchronized with the language server.
+
 ## 0.10.0 (2026-10-10)
 
 ### New Features

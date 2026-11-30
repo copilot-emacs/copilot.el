@@ -550,7 +550,58 @@ Return the resulting `user-error' message string."
         (copilot-mode 1)
         (copilot-mode -1)
         (expect (memq #'copilot--post-command post-command-hook) :not :to-be-truthy)
-        (expect (memq #'copilot--pre-command pre-command-hook) :not :to-be-truthy))))
+        (expect (memq #'copilot--pre-command pre-command-hook) :not :to-be-truthy)))
+
+    (it "gives a cloned indirect buffer its own change tracker"
+      (with-temp-buffer
+        (spy-on 'copilot--on-doc-focus)
+        (spy-on 'copilot--on-doc-close)
+        (copilot-mode 1)
+        (let* ((base-id copilot--track-changes-id)
+               (clone (make-indirect-buffer (current-buffer)
+                                            (generate-new-buffer-name "clone")
+                                            t)))
+          (unwind-protect
+              (with-current-buffer clone
+                (expect copilot--track-changes-id :to-be-truthy)
+                (expect copilot--track-changes-id :not :to-be base-id))
+            (kill-buffer clone))
+          (expect copilot--track-changes-id :to-be base-id))
+        (copilot-mode -1)))
+
+    (it "keeps tracking a buffer whose clone was edited"
+      ;; A clone that shares the tracker of its base leaves the tracker
+      ;; pointing at a state the base buffer never reached, and the next
+      ;; fetch in the base fails an assertion of `track-changes'.
+      (with-temp-buffer
+        (spy-on 'copilot--on-doc-focus)
+        (spy-on 'copilot--on-doc-close)
+        (insert (make-string 1000 ?a))
+        (copilot-mode 1)
+        (let ((base-id copilot--track-changes-id)
+              (clone (make-indirect-buffer (current-buffer)
+                                           (generate-new-buffer-name "clone")
+                                           t))
+              (changes nil))
+          (goto-char 100)
+          (delete-char 4)
+          (insert "bbbb")
+          (unwind-protect
+              (with-current-buffer clone
+                (goto-char 90)
+                (delete-char 20)
+                (insert (make-string 20 ?c))
+                (track-changes-fetch copilot--track-changes-id #'ignore))
+            (kill-buffer clone))
+          (goto-char 80)
+          (delete-char 40)
+          (expect (track-changes-fetch
+                   base-id
+                   (lambda (beg end before)
+                     (push (list beg end before) changes)))
+                  :not :to-throw)
+          (expect (length changes) :to-equal 1))
+        (copilot-mode -1))))
 
   ;;
   ;; Document open/close

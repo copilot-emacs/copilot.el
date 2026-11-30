@@ -564,6 +564,32 @@ for text shown after it."
         (copilot-nes-mode -1)
         (expect copilot-nes--track-changes-id :to-equal nil)))
 
+    (it "gives a cloned indirect buffer its own trackers"
+      (with-temp-buffer
+        (spy-on 'copilot--on-doc-focus)
+        (spy-on 'copilot--on-doc-close)
+        (copilot-mode 1)
+        (copilot-nes-mode 1)
+        (let ((base-ids (list copilot--track-changes-id
+                              copilot-nes--track-changes-id))
+              (clone (make-indirect-buffer (current-buffer)
+                                           (generate-new-buffer-name "clone")
+                                           t)))
+          (unwind-protect
+              (with-current-buffer clone
+                (expect copilot--track-changes-id :to-be-truthy)
+                (expect copilot-nes--track-changes-id :to-be-truthy)
+                (expect (memq copilot--track-changes-id base-ids)
+                        :not :to-be-truthy)
+                (expect (memq copilot-nes--track-changes-id base-ids)
+                        :not :to-be-truthy))
+            (kill-buffer clone))
+          (expect (list copilot--track-changes-id
+                        copilot-nes--track-changes-id)
+                  :to-equal base-ids))
+        (copilot-nes-mode -1)
+        (copilot-mode -1)))
+
     (it "clears state when disabled"
       (with-temp-buffer
         (setq-local copilot--line-bias 1)

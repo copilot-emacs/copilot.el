@@ -1348,7 +1348,8 @@ Non-file URIs are returned unchanged."
   "Get URI of current buffer."
   (if buffer-file-name
       (copilot--path-to-uri buffer-file-name)
-    (concat "file:///buffer/" (url-encode-url (buffer-name (current-buffer))))))
+    (concat "file:///buffer/"
+            (url-hexify-string (buffer-name) copilot--uri-path-allowed-chars))))
 
 (defun copilot--get-source ()
   "Get source code from current buffer."

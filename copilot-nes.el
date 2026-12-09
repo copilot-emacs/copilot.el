@@ -351,9 +351,7 @@ meaningless once the text has changed."
       (copilot--ensure-doc-open))
     (let ((uri (copilot--get-uri))
           (version copilot--doc-version)
-          (pos (save-restriction
-                 (widen)
-                 (copilot--lsp-pos))))
+          (pos (copilot--lsp-pos)))
       (setq copilot-nes--request-id
             (copilot--async-request
              'textDocument/copilotInlineEdit

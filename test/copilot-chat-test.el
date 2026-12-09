@@ -623,13 +623,14 @@
             (progn
               (with-current-buffer buf
                 (copilot-chat-mode)
-                (setq copilot-chat--streaming-p nil))
+                (setq copilot-chat--streaming-p nil
+                      copilot-chat--work-done-token "test-token"))
               (let ((copilot-chat--active-buffers
                      (list (cons "test-token" buf))))
                 (copilot-chat--handle-progress
                  (list :token "test-token"
                        :value (list :kind "begin"))))
-              (copilot-chat--handle-request-error "boom" "turn")
+              (copilot-chat--handle-request-error "boom" "turn" buf "test-token")
               (with-current-buffer buf
                 (expect copilot-chat--thinking-overlay :to-be nil)
                 (expect copilot-chat--thinking-timer :to-be nil)))
@@ -2555,6 +2556,87 @@
                   (expect (buffer-string) :not :to-match "late")
                   (expect copilot-chat--streaming-p :to-be nil))))
           (kill-buffer buf)))))
+
+  (describe "late replies and killed chats"
+    :var (captured next-id)
+    (before-each
+      (when (get-buffer copilot-chat--buffer-name)
+        (kill-buffer copilot-chat--buffer-name))
+      (setq captured nil
+            next-id 0)
+      (spy-on 'display-buffer)
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'copilot-chat--default-model :and-return-value nil)
+      (spy-on 'jsonrpc-notify)
+      (spy-on 'jsonrpc--async-request-1
+              :and-call-fake
+              (lambda (_conn method params &rest args)
+                (push (list method params args) captured)
+                (list (setq next-id (1+ next-id))))))
+
+    (after-each
+      (when (get-buffer copilot-chat--buffer-name)
+        (kill-buffer copilot-chat--buffer-name)))
+
+    (it "keeps a killed chat's late error out of the next chat"
+      (let ((copilot-chat--active-buffers nil))
+        (with-temp-buffer (copilot-chat "question A"))
+        (let ((create-a (assq 'conversation/create captured)))
+          (kill-buffer copilot-chat--buffer-name)
+          (setq captured nil)
+          (with-temp-buffer (copilot-chat "question B"))
+          (let ((token-b (plist-get (nth 1 (assq 'conversation/create captured))
+                                    :workDoneToken)))
+            (copilot-chat--handle-progress
+             (list :token token-b :value '(:kind "begin")))
+            (copilot-chat--handle-progress
+             (list :token token-b :value '(:kind "report" :reply "B so far")))
+            (funcall (plist-get (nth 2 create-a) :error-fn)
+                     '(:code -32603 :message "old turn failed"))
+            (with-current-buffer copilot-chat--buffer-name
+              (expect copilot-chat--streaming-p :to-be-truthy)
+              (expect copilot-chat--current-request :to-equal "question B")
+              (expect (assoc token-b copilot-chat--active-buffers)
+                      :to-be-truthy)
+              (expect (buffer-string) :not :to-match "old turn failed")
+              (copilot-chat--stop-thinking-indicator))))))
+
+    (it "keeps a stopped turn's late error out of the next turn"
+      (let ((copilot-chat--active-buffers nil))
+        (with-current-buffer (get-buffer-create copilot-chat--buffer-name)
+          (copilot-chat-mode)
+          (setq copilot-chat--conversation-id "conv-1")
+          (copilot-chat--send-turn "q2")
+          (copilot-chat-stop)
+          (let ((turn-2 (assq 'conversation/turn captured)))
+            (copilot-chat--send-turn "q3")
+            ;; The server answers the cancelled request with an error.
+            (funcall (plist-get (nth 2 turn-2) :error-fn)
+                     '(:code -32800 :message "Request cancelled"))
+            (expect copilot-chat--current-request :to-equal "q3")
+            (expect (assoc copilot-chat--work-done-token
+                           copilot-chat--active-buffers)
+                    :to-be-truthy)
+            (expect (buffer-string) :not :to-match "Request cancelled")))))
+
+    (it "cancels the turn and destroys the conversation when the chat is killed"
+      ;; Otherwise the turn runs on, server-side, and keeps asking for
+      ;; tool confirmations for a chat that is gone.
+      (let ((copilot-chat--active-buffers nil)
+            (request-id nil))
+        (with-current-buffer (get-buffer-create copilot-chat--buffer-name)
+          (copilot-chat-mode)
+          (setq copilot-chat--conversation-id "conv-1")
+          (copilot-chat--send-turn "q2")
+          (setq request-id copilot-chat--request-id))
+        (setq captured nil)
+        (kill-buffer copilot-chat--buffer-name)
+        (expect 'jsonrpc-notify :to-have-been-called-with
+                nil '$/cancelRequest (list :id request-id))
+        (expect (plist-get (nth 1 (assq 'conversation/destroy captured))
+                           :conversationId)
+                :to-equal "conv-1")
+        (expect copilot-chat--active-buffers :to-be nil))))
 
   ;;
   ;; Tool definitions

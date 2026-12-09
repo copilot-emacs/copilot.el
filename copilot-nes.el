@@ -379,8 +379,9 @@ meaningless once the text has changed."
 
 (defun copilot-nes-accept ()
   "Accept the current NES suggestion.
-If point is far from the edit, jump there first.  On second
-invocation (or when already at the edit), apply the edit."
+If point is far from the change, jump to it first, leaving the mark
+behind.  On second invocation (or when already at the change), apply
+the edit."
   (interactive)
   (when copilot-nes--edit
     (let* ((region (copilot-nes--range-to-region
@@ -389,16 +390,26 @@ invocation (or when already at the edit), apply the edit."
            (end (cdr region))
            (text (plist-get copilot-nes--edit :text))
            (command (plist-get copilot-nes--edit :command))
-           (near-edit (<= (abs (- (line-number-at-pos nil t)
-                                  (line-number-at-pos beg t)))
-                          1)))
+           ;; The first highlighted hunk, which can sit lines below the
+           ;; start of the edit's range.
+           (change (let ((starts (delq nil (mapcar #'overlay-start
+                                                   copilot-nes--overlays))))
+                     (if starts (apply #'min starts) beg)))
+           ;; Widened, as Emacs 28 rejects a position outside the
+           ;; narrowing even when asked to count from the buffer start.
+           (near-edit (save-restriction
+                        (widen)
+                        (<= (abs (- (line-number-at-pos)
+                                    (line-number-at-pos change)))
+                            1))))
       (cond
        ;; Narrowing has hidden the edit since it was shown.
        ((not (<= (point-min) beg end (point-max)))
         (copilot-nes--clear))
        ((not near-edit)
-        ;; Jump to the edit location so the user can see what they're accepting
-        (goto-char beg))
+        ;; Jump to the change so the user can see what they're accepting
+        (push-mark nil t)
+        (goto-char change))
        (t
         ;; Clear the overlays before touching the buffer so the suggestion's
         ;; ghost text can't linger over the applied edit until the next

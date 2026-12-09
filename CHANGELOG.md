@@ -20,6 +20,7 @@
 - Drop a next edit suggestion computed for text that changed while the request was in flight (and cancel that request), instead of drawing it over the shifted text, where accepting it mangled the wrong characters. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Drop a next edit suggestion that arrives after `copilot-nes-mode` is turned off, which left its overlays behind for good and kept hiding `copilot-mode` completions in that buffer. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Place next edit suggestions correctly in a narrowed buffer, where they counted lines from the start of the narrowing and so were drawn on, and applied to, the wrong line. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Make `TAB` on a next edit suggestion jump to the highlighted change (pushing the mark) rather than to the start of the server's range, which can be several lines above it, and apply the suggestion right away when point is already on the change. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

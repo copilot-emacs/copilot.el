@@ -395,6 +395,41 @@ for text shown after it."
           (copilot-nes-accept)
           (expect copilot-nes--edit :to-equal nil))))
 
+    (it "applies the edit when point is on the change, not the range start"
+      (with-temp-buffer
+        (setq-local copilot--line-bias 1)
+        (dotimes (i 8) (insert (format "line%d\n" i)))
+        (goto-char (point-min))
+        (forward-line 4)
+        ;; The range starts at line 0, but only line 4 changes.
+        (spy-on 'copilot--notify)
+        (copilot-nes--display
+         (list :text "line0\nline1\nline2\nline3\nLINE4\nline5"
+               :range (list :start (list :line 0 :character 0)
+                            :end (list :line 5 :character 5))
+               :command nil))
+        (copilot-nes-accept)
+        (expect copilot-nes--edit :to-be nil)
+        (expect (buffer-substring-no-properties (point-min) (point-max))
+                :to-equal "line0\nline1\nline2\nline3\nLINE4\nline5\nline6\nline7\n")))
+
+    (it "jumps to the change, not the range start, leaving the mark behind"
+      (with-temp-buffer
+        (setq-local copilot--line-bias 1)
+        (dotimes (i 20) (insert (format "line%d\n" i)))
+        (goto-char (point-max))
+        (let ((origin (point)))
+          (spy-on 'copilot--notify)
+          (copilot-nes--display
+           (list :text "line0\nline1\nline2\nline3\nLINE4\nline5"
+                 :range (list :start (list :line 0 :character 0)
+                              :end (list :line 5 :character 5))
+                 :command nil))
+          (copilot-nes-accept)
+          (expect copilot-nes--edit :to-be-truthy)
+          (expect (line-number-at-pos) :to-equal 5)
+          (expect (mark t) :to-equal origin))))
+
     (it "is a no-op when no suggestion is pending"
       (with-temp-buffer
         (setq-local copilot--line-bias 1)

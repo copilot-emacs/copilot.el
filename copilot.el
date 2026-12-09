@@ -241,10 +241,9 @@ starting the server warns if a different version is in use."
 This function will be called by the customization framework when the
 `copilot-lsp-settings' is changed.  When changed with `setq', then this function
 will not be called."
-  (let ((was-bound (boundp symbol)))
-    (set-default symbol value)
-    (when (and was-bound (copilot--connection-alivep))
-      (copilot--notify-settings))))
+  (set-default symbol value)
+  (when (copilot--connection-alivep)
+    (copilot--notify-settings)))
 
 (defcustom copilot-lsp-settings nil
   "Settings for the Copilot LSP server.
@@ -265,6 +264,8 @@ For example to use GitHub Enterprise use the following configuration:
 
 Exchange the URI with the correct URI of your organization."
   :set #'copilot--lsp-settings-changed
+  ;; Don't run the setter while loading: it calls functions defined below.
+  :initialize #'custom-initialize-default
   :type 'sexp
   :group 'copilot
   :package-version '(copilot . "0.2"))
@@ -275,6 +276,8 @@ When nil, the server's default model is used.
 Use `M-x copilot-select-completion-model' to interactively choose
 from available models."
   :set #'copilot--lsp-settings-changed
+  ;; Don't run the setter while loading: it calls functions defined below.
+  :initialize #'custom-initialize-default
   :type '(choice (const :tag "Default" nil)
                  (string :tag "Model ID"))
   :group 'copilot
@@ -303,6 +306,8 @@ must be vectors.  As with `copilot-lsp-settings', change this through
 the customization framework (`setopt' or `customize') so the running
 server is updated; a plain `setq' takes effect only on restart."
   :set #'copilot--lsp-settings-changed
+  ;; Don't run the setter while loading: it calls functions defined below.
+  :initialize #'custom-initialize-default
   :type 'sexp
   :group 'copilot
   :package-version '(copilot . "0.7"))

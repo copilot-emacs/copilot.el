@@ -1068,6 +1068,24 @@ Return the resulting `user-error' message string."
         (expect copilot-lsp-settings
                 :to-equal '(:github (:copilot (:other "value")) :foo "bar")))))
 
+  (describe "options with a setter"
+    (it "can be set before the package is loaded"
+      ;; Their setter used to run while the package loaded and call a
+      ;; function defined further down.
+      (let* ((dir (file-name-directory (locate-library "copilot")))
+             (form `(progn
+                      (setq load-path ',load-path)
+                      (setq copilot-completion-model "gpt-x"
+                            copilot-lsp-settings '(:github (:copilot nil))
+                            copilot-mcp-servers '(:m (:command "x")))
+                      (load ,(expand-file-name "copilot.el" dir) nil t)))
+             (status (call-process (expand-file-name invocation-name
+                                                     invocation-directory)
+                                   nil nil nil
+                                   "-Q" "--batch"
+                                   "--eval" (prin1-to-string form))))
+        (expect status :to-equal 0))))
+
   (describe "copilot--notify-settings"
     (before-each
       (spy-on 'copilot--connection-alivep :and-return-value t)

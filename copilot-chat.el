@@ -584,11 +584,11 @@ The set is static per session, so it is fetched once.")
 
 (defun copilot-chat--builtin-modes ()
   "Return the built-in chat modes as a fallback list of plists.
-Used when the server reports no modes so a selection is still possible."
+Used when the server reports no modes so a selection is still possible.
+Only Ask and Agent are listed, the kinds the server accepts as
+`chatMode'."
   (list (list :id "ask" :name "Ask" :kind "Ask" :isBuiltIn t)
-        (list :id "agent" :name "Agent" :kind "Agent" :isBuiltIn t)
-        (list :id "inline-agent" :name "InlineAgent" :kind "InlineAgent"
-              :isBuiltIn t)))
+        (list :id "agent" :name "Agent" :kind "Agent" :isBuiltIn t)))
 
 (defun copilot-chat--available-modes ()
   "Return the chat modes the server reports, or nil when unavailable.

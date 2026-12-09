@@ -1927,6 +1927,110 @@ Return the resulting `user-error' message string."
       (let ((system-type 'windows-nt))
         (expect (copilot--native-binary-name) :to-equal "copilot-language-server.exe"))))
 
+  (describe "copilot--install-server-native"
+    :var (install-dir registry-urls downloads host-system-type)
+    (before-each
+      (setq install-dir (make-temp-file "copilot-install" t)
+            registry-urls nil
+            downloads nil
+            host-system-type system-type)
+      (spy-on 'executable-find :and-return-value "/usr/bin/tar")
+      ;; The registry as it is since 1.366.0: the main package ships
+      ;; only the Node.js server, and each platform's binary comes in a
+      ;; package of its own, e.g. @github/copilot-language-server-linux-x64.
+      (spy-on 'url-retrieve-synchronously :and-call-fake
+              (lambda (url &rest _)
+                (push url registry-urls)
+                (string-match "registry\\.npmjs\\.org/\\(.+\\)/[^/]+\\'" url)
+                (let ((name (match-string 1 url)))
+                  (with-current-buffer (generate-new-buffer " *npm-registry*")
+                    (insert "HTTP/1.1 200 OK\nContent-Type: application/json\n\n"
+                            (format "{\"name\": \"%s\", \"version\": \"1.579.0\", \
+\"dist\": {\"tarball\": \"https://registry.npmjs.org/%s/-/pkg-1.579.0.tgz\"}}"
+                                    name name))
+                    (current-buffer)))))
+      ;; Remember where each tarball came from, so the fake tar can
+      ;; unpack the matching package layout.
+      (spy-on 'url-copy-file :and-call-fake
+              (lambda (url file &rest _)
+                (push (cons file url) downloads)))
+      (spy-on 'call-process :and-call-fake
+              (lambda (_program _infile _buffer _display &rest args)
+                (let* ((url (alist-get (nth 1 args) downloads nil nil #'equal))
+                       (dir (file-name-concat (nth 3 args) "package"))
+                       ;; Writing a file computes its lock file name the
+                       ;; host's way, which breaks under a faked Windows.
+                       (system-type host-system-type))
+                  (make-directory dir t)
+                  (with-temp-file (file-name-concat dir "package.json")
+                    (insert "{\n    \"version\": \"1.579.0\"\n}\n"))
+                  (if (string-match "copilot-language-server-\\(win32\\)?[a-z0-9-]*/-/" url)
+                      (with-temp-file (file-name-concat
+                                       dir (if (match-beginning 1)
+                                               "copilot-language-server.exe"
+                                             "copilot-language-server"))
+                        (insert "native binary"))
+                    (make-directory (file-name-concat dir "dist") t))
+                  0))))
+    (after-each
+      (delete-directory install-dir t))
+
+    (it "installs the binary from the package for the platform"
+      (let ((copilot-install-dir install-dir)
+            (copilot-lsp-server-version nil)
+            (system-type 'gnu/linux)
+            (system-configuration "x86_64-pc-linux-gnu"))
+        (copilot--install-server-native)
+        (expect registry-urls :to-equal
+                '("https://registry.npmjs.org/@github/copilot-language-server-linux-x64/latest"))
+        (expect (spy-calls-args-for 'url-copy-file 0) :to-contain
+                "https://registry.npmjs.org/@github/copilot-language-server-linux-x64/-/pkg-1.579.0.tgz")
+        (expect (with-temp-buffer
+                  (insert-file-contents
+                   (file-name-concat install-dir "bin" "copilot-language-server"))
+                  (buffer-string))
+                :to-equal "native binary")
+        (expect (copilot--install-dir-version) :to-equal "1.579.0")))
+
+    (it "fetches the pinned version of the platform package"
+      (let ((copilot-install-dir install-dir)
+            (copilot-lsp-server-version "1.579.0")
+            (system-type 'darwin)
+            (system-configuration "aarch64-apple-darwin24.1.0"))
+        (copilot--install-server-native)
+        (expect registry-urls :to-equal
+                '("https://registry.npmjs.org/@github/copilot-language-server-darwin-arm64/1.579.0"))
+        (expect (file-exists-p
+                 (file-name-concat install-dir "bin" "copilot-language-server"))
+                :to-be-truthy)))
+
+    (it "says which package lacks the pinned version"
+      (spy-on 'url-retrieve-synchronously :and-call-fake
+              (lambda (&rest _)
+                (with-current-buffer (generate-new-buffer " *npm-registry*")
+                  (insert "HTTP/1.1 404 Not Found\n\n\"version not found: 1.350.0\"")
+                  (current-buffer))))
+      (let ((copilot-install-dir install-dir)
+            (copilot-lsp-server-version "1.350.0")
+            (system-type 'gnu/linux)
+            (system-configuration "x86_64-pc-linux-gnu"))
+        (expect (copilot--install-server-native)
+                :to-throw 'error
+                '("Could not determine the version of @github/copilot-language-server-linux-x64 from the npm registry: version not found: 1.350.0"))))
+
+    (it "installs the Windows binary at the root of the install directory"
+      (let ((copilot-install-dir install-dir)
+            (copilot-lsp-server-version nil)
+            (system-type 'windows-nt)
+            (system-configuration "x86_64-w64-mingw32"))
+        (copilot--install-server-native)
+        (expect registry-urls :to-equal
+                '("https://registry.npmjs.org/@github/copilot-language-server-win32-x64/latest"))
+        (expect (file-exists-p
+                 (file-name-concat install-dir "copilot-language-server.exe"))
+                :to-be-truthy)
+        (expect (copilot--install-dir-version) :to-equal "1.579.0"))))
+
   (describe "copilot--executable-version"
     (before-each
       (setq copilot--executable-version-cache nil))

@@ -2017,6 +2017,7 @@ which the language server otherwise reports only silently."
       (insert "  (no tools)\n")))
   (insert "\n"))
 
+;;;###autoload
 (defun copilot-chat-list-mcp-tools ()
   "Display the MCP servers and tools currently available to Copilot.
 Servers are configured via `copilot-mcp-servers'."
@@ -4152,6 +4153,7 @@ CONTEXT-INFO is the server's post-compaction context report; its
                 (string-trim-right (format "%.1f" pct) "\\.0"))
       "")))
 
+;;;###autoload
 (defun copilot-chat-compact ()
   "Compact the current chat conversation to reclaim context.
 Ask the language server to summarize the conversation so far (via its
@@ -4280,6 +4282,7 @@ selection through `copilot/byok'."
     (cons (format "%s (%s) [BYOK: %s]" name id provider)
           (list :id id :byok-provider provider))))
 
+;;;###autoload
 (defun copilot-chat-select-model ()
   "Interactively select a Copilot Chat model.
 Premium and policy-locked models are flagged in the completion list, and
@@ -4377,6 +4380,7 @@ command ran from is gone by the time it arrives."
      :timeout-fn
      (lambda () (message "Copilot Chat: BYOK request timed out")))))
 
+;;;###autoload
 (defun copilot-chat-byok-add-key ()
   "Save a Bring Your Own Key API key for a provider.
 The key is read without echoing and handed to the language server, which
@@ -4398,6 +4402,7 @@ per model, so a model id is requested for that provider."
              (and azure (list :modelId model-id)))
      (format "Saved API key for %s" provider))))
 
+;;;###autoload
 (defun copilot-chat-byok-add-custom-provider ()
   "Register a custom OpenAI-compatible BYOK provider (endpoint and key).
 The provider name must not be one of the built-in providers.  The key is
@@ -4426,6 +4431,7 @@ URL."
              :groupName group :apiType api-type)
        (format "Saved custom provider %s" provider)))))
 
+;;;###autoload
 (defun copilot-chat-byok-add-model ()
   "Register a Bring Your Own Key model so it appears in model selection.
 Prompts for the provider, model id, display name, and tool-call/vision
@@ -4486,6 +4492,7 @@ registered."
       (user-error "Copilot Chat: No registered BYOK models"))
     (cdr (assoc (completing-read prompt choices nil t) choices))))
 
+;;;###autoload
 (defun copilot-chat-byok-remove-model ()
   "Remove a registered Bring Your Own Key model."
   (interactive)
@@ -4496,6 +4503,7 @@ registered."
            :modelId (plist-get model :modelId))
      (format "Removed model %s" (plist-get model :modelId)))))
 
+;;;###autoload
 (defun copilot-chat-byok-remove-key ()
   "Delete the stored Bring Your Own Key API key for a provider.
 Also removes that provider's model configurations.  Custom providers are
@@ -4513,6 +4521,7 @@ remove Azure entries with `copilot-chat-byok-remove-model' instead."
        (list :providerName provider)
        (format "Deleted API key for %s" provider)))))
 
+;;;###autoload
 (defun copilot-chat-byok-list-custom-providers ()
   "List your configured custom (OpenAI-compatible) BYOK providers."
   (interactive)
@@ -4538,6 +4547,7 @@ remove Azure entries with `copilot-chat-byok-remove-model' instead."
               (or (alist-get 'jsonrpc-error-message (cddr err))
                   (error-message-string err))))))
 
+;;;###autoload
 (defun copilot-chat-byok-list ()
   "List your registered Bring Your Own Key models."
   (interactive)

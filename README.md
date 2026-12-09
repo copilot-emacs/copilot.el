@@ -213,7 +213,7 @@ Or enable it globally with `global-copilot-mode`:
 
 To customize when completions trigger, see `copilot-enable-predicates` and `copilot-disable-predicates`. To customize when completions are displayed, see `copilot-enable-display-predicates` and `copilot-disable-display-predicates`.
 
-Alternatively, you can call `copilot-complete` manually and use `copilot-clear-overlay` in `post-command-hook` to dismiss completions.
+If you'd rather ask for completions yourself, keep `copilot-mode` on and set `copilot-idle-delay` to `nil`. Then nothing is requested automatically: `M-x copilot-complete` (bind it to a key you like) shows a completion at point, and moving or typing something else dismisses it. `copilot-mode` is still needed, as it's what keeps the server in sync with your edits.
 
 `copilot-panel-complete` opens a `*copilot-panel*` buffer listing several suggestions for the point at once, sorted by score. Move to the one you want and press `RET` (or `C-c C-c`) to insert it back at the position you invoked the command from.
 
@@ -727,10 +727,18 @@ mode. A few things to check:
 
 ### Can I use `copilot-complete` without enabling `copilot-mode`?
 
-Yes. You can call `M-x copilot-complete` manually in any buffer — it will start
-the server and open the document automatically. Use `copilot-clear-overlay` (or
-simply type) to dismiss the suggestion. This is useful if you prefer on-demand
-completions rather than automatic ones.
+Not really. `copilot-complete` starts the server and sends the buffer the first
+time you call it, but only `copilot-mode` sends your edits after that, so later
+completions are computed against stale text. For on-demand completions, enable
+`copilot-mode` and turn off the automatic ones:
+
+```elisp
+(setq copilot-idle-delay nil)
+(add-hook 'prog-mode-hook #'copilot-mode)
+```
+
+Then call `copilot-complete` (bound to a key of your choice) whenever you want a
+suggestion.
 
 ### Completions are slow or not appearing
 

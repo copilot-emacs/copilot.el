@@ -942,7 +942,12 @@ Return the resulting `user-error' message string."
       (let ((copilot-show-code-references nil))
         (expect (plist-get (plist-get (copilot--client-capabilities) :copilot)
                            :ipCodeCitation)
-                :to-equal :json-false))))
+                :to-equal :json-false)))
+
+    (it "lets the server create its own progress tokens"
+      (expect (plist-get (plist-get (copilot--client-capabilities) :window)
+                         :workDoneProgress)
+              :to-be t)))
 
   (describe "copilot--effective-lsp-settings"
     (it "returns copilot-lsp-settings unchanged when completion model is nil"
@@ -1613,6 +1618,50 @@ Return the resulting `user-error' message string."
   ;;
 
   (describe "$/progress handler"
+    :var (saved-tokens)
+    (before-each
+      (setq saved-tokens copilot--progress-tokens
+            copilot--progress-tokens (make-hash-table :test 'equal))
+      ;; The server creates a token before it reports progress under it.
+      (dolist (token '("tok1" "tok2"))
+        (expect (copilot--handle-request nil 'window/workDoneProgress/create
+                                         (list :token token))
+                :to-be nil)))
+    (after-each
+      (setq copilot--progress-tokens saved-tokens))
+
+    (it "ignores progress under a token the server didn't create"
+      ;; E.g. a chat turn's, which may never end if the turn is cancelled.
+      (let ((copilot--progress-sessions (make-hash-table :test 'equal)))
+        (spy-on 'force-mode-line-update)
+        (copilot--handle-notification
+         nil '$/progress
+         '(:token "copilot-chat-1"
+           :value (:kind "begin" :title "Conversation 6f1e Turn 9c3d")))
+        (copilot--handle-notification
+         nil '$/progress
+         '(:token "copilot-chat-1" :value (:kind "report" :reply "Sure")))
+        (expect (copilot--progress-lighter) :to-be nil)))
+
+    (it "forgets a token once its progress ends"
+      (let ((copilot--progress-sessions (make-hash-table :test 'equal)))
+        (spy-on 'force-mode-line-update)
+        (copilot--handle-notification
+         nil '$/progress '(:token "tok1" :value (:kind "begin" :title "Indexing")))
+        (expect (gethash "tok1" copilot--progress-tokens) :to-be t)
+        (copilot--handle-notification
+         nil '$/progress '(:token "tok1" :value (:kind "end")))
+        (expect (gethash "tok1" copilot--progress-tokens) :to-be nil)))
+
+    (it "forgets the tokens of a server that shuts down"
+      (let ((copilot--connection (make-symbol "fake-conn")))
+        (spy-on 'jsonrpc-request)
+        (spy-on 'jsonrpc-notify)
+        (spy-on 'jsonrpc-shutdown)
+        (expect (hash-table-count copilot--progress-tokens) :to-equal 2)
+        (copilot--shutdown-server)
+        (expect (hash-table-count copilot--progress-tokens) :to-equal 0)))
+
     (it "stores session on begin and reports progress"
       (let ((copilot--progress-sessions (make-hash-table :test 'equal)))
         (spy-on 'force-mode-line-update)

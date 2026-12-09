@@ -832,22 +832,26 @@ CHAT-BUF was killed, must leave the chat alone."
        (equal token
               (buffer-local-value 'copilot-chat--work-done-token chat-buf))))
 
+(defun copilot-chat--drop-turn-state ()
+  "Drop the current chat buffer's streaming and capture state for its turn.
+For a turn whose end progress will never arrive, which would otherwise
+clear it: without this the busy guards would wedge the chat closed.  A
+retry that the turn was for keeps the original exchange in place."
+  (copilot-chat--end-streaming)
+  (copilot-chat--finish-retry nil)
+  (setq copilot-chat--current-request nil
+        copilot-chat--reply-chunks nil
+        copilot-chat--turn-start-time nil))
+
 (defun copilot-chat--cancel-turn ()
   "Cancel the turn in flight in the current chat buffer, if any.
 Ask the server to stop working on it, and drop the turn's streaming and
 capture state, so whatever the server still sends for it (progress, its
 reply or an error) is ignored."
   (copilot--cancel-request copilot-chat--request-id)
-  (copilot-chat--end-streaming)
   (copilot-chat--remove-active-tokens (current-buffer))
-  ;; A cancelled retry keeps the original exchange in place.
-  (copilot-chat--finish-retry nil)
-  ;; The cancelled turn's end will never arrive; drop its capture
-  ;; state so the busy guards don't wedge the chat closed.
-  (setq copilot-chat--work-done-token nil
-        copilot-chat--current-request nil
-        copilot-chat--reply-chunks nil
-        copilot-chat--turn-start-time nil))
+  (copilot-chat--drop-turn-state)
+  (setq copilot-chat--work-done-token nil))
 
 (defun copilot-chat--handle-request-error (err label chat-buf token)
   "Handle error ERR from the chat request LABEL for turn TOKEN in CHAT-BUF.
@@ -860,15 +864,7 @@ buffer happens to be current now."
         (assoc-delete-all token copilot-chat--active-buffers))
   (when (copilot-chat--live-turn-p chat-buf token)
     (with-current-buffer chat-buf
-      (copilot-chat--end-streaming)
-      ;; A failed retry keeps the original exchange in place.
-      (copilot-chat--finish-retry nil)
-      ;; A failed turn never reaches the end-progress that would
-      ;; clear the capture state; without this the busy guards would
-      ;; wedge the chat closed for good.
-      (setq copilot-chat--current-request nil
-            copilot-chat--reply-chunks nil
-            copilot-chat--turn-start-time nil))
+      (copilot-chat--drop-turn-state))
     (copilot-chat--insert-error (or (copilot-chat--error-text err)
                                     (format "%s" err))
                                 chat-buf)))
@@ -2980,8 +2976,7 @@ Signal a `user-error' when there is no saved history."
     (with-current-buffer chat-buf
       (unless (derived-mode-p 'copilot-chat-mode)
         (copilot-chat-mode))
-      (when (or copilot-chat--streaming-p copilot-chat--current-request)
-        (user-error "Copilot Chat: A response is currently being streamed"))
+      (copilot-chat--ensure-idle)
       ;; Drop any live conversation: the next message must start a new
       ;; one seeded with the restored turns.
       (copilot-chat--destroy)
@@ -4079,9 +4074,8 @@ is not sent."
   ;; Check the busy state up front, so a long draft isn't composed and
   ;; then thrown away by the send-time guard in `copilot-chat'.
   (when-let* ((buf (get-buffer copilot-chat--buffer-name)))
-    (when (or (buffer-local-value 'copilot-chat--streaming-p buf)
-              (buffer-local-value 'copilot-chat--current-request buf))
-      (user-error "Copilot Chat: A response is currently being streamed")))
+    (with-current-buffer buf
+      (copilot-chat--ensure-idle)))
   (let ((message (condition-case nil
                      (copilot-chat--edit-in-buffer "" "message"
                                                    "*copilot-chat-compose*")
@@ -4342,8 +4336,7 @@ turns since the last compaction, which is reported but not an error."
                  (buffer-local-value 'copilot-chat--conversation-id chat-buf))
       (user-error "Copilot Chat: No active conversation to compact"))
     (with-current-buffer chat-buf
-      (when (or copilot-chat--streaming-p copilot-chat--current-request)
-        (user-error "Copilot Chat: A response is currently being streamed"))
+      (copilot-chat--ensure-idle)
       (unless (copilot--connection-alivep)
         (user-error "Copilot Chat: Not connected to the language server"))
       (when (copilot-chat--conversation-stale-p)

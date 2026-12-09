@@ -621,7 +621,7 @@ it can be retried once the connection is up."
 
 (defun copilot-chat--effective-mode ()
   "Return the effective chat mode as a plist.
-The plist has `:kind' (one of \"Ask\", \"Agent\", or \"InlineAgent\") and
+The plist has `:kind' (\"Ask\" or \"Agent\") and
 `:custom-id', a string for a non-built-in custom mode and nil otherwise.
 Derived from the mode chosen with `copilot-chat-select-mode', falling
 back to `copilot-chat-use-agent-mode' (Agent when non-nil, otherwise
@@ -634,9 +634,9 @@ Ask) when no mode is selected."
 
 (defun copilot-chat--agent-mode-p ()
   "Return non-nil when the effective chat mode is an agent-kind mode.
-Both \"Agent\" and \"InlineAgent\" are agent-kind: the server maps them
-to the same agent machinery, so tool registration, tool-call
-confirmation, and the tool-support warning apply to both."
+That's \"Agent\", and \"InlineAgent\" should a server report it: tool
+registration, tool-call confirmation, and the tool-support warning
+apply to both."
   (and (member (plist-get (copilot-chat--effective-mode) :kind)
                '("Agent" "InlineAgent"))
        t))
@@ -665,10 +665,9 @@ agent-kind mode."
 ;;;###autoload
 (defun copilot-chat-select-mode ()
   "Interactively select the Copilot Chat mode.
-Modes (such as `Ask', `Agent', and `InlineAgent', plus any custom
-project modes) are fetched from the server.  `Agent' and `InlineAgent'
-are agent-kind modes that let Copilot run tools; `InlineAgent' uses a
-restricted tool set aimed at inline editing.
+Modes (the built-in `Ask' and `Agent', plus any custom project modes)
+are fetched from the server.  `Agent' and custom modes of its kind let
+Copilot run tools.
 
 The selection takes effect on your next message, including in the
 current conversation, since the mode is sent with every turn."
@@ -3884,9 +3883,9 @@ last reported by the language server (`copilot-chat--mcp-servers')."
 
 (defun copilot-chat--status-header ()
   "Return the status header line for the chat buffer.
-Show the effective chat mode (Agent, InlineAgent, Ask, or a selected
-custom mode), the active model, and for an agent-kind mode the number of
-available tools.  Built from variables already in memory
+Show the effective chat mode (Agent, Ask, or a selected custom mode),
+the active model, and for an agent-kind mode the number of available
+tools.  Built from variables already in memory
 \(`copilot-chat-model', the cached `copilot-chat--resolved-model' and
 `copilot-chat--mcp-servers') plus a memoized client-tool count, so it
 is cheap enough to evaluate on every redisplay and never contacts the

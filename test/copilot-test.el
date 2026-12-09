@@ -1641,6 +1641,15 @@ Return the resulting `user-error' message string."
                 (expect (plist-get result :success) :to-equal t)))
           (delete-file temp-file))))
 
+    (it "decodes a UTF-8 file URI before opening it"
+      (spy-on 'find-file-noselect :and-return-value (current-buffer))
+      (spy-on 'display-buffer)
+      (let ((handler (gethash 'window/showDocument copilot--request-handlers)))
+        (funcall handler '(:uri "file:///home/u/caf%C3%A9.py"
+                           :takeFocus :json-false))
+        (expect 'find-file-noselect
+                :to-have-been-called-with "/home/u/café.py")))
+
     (it "does not treat external :json-false as external"
       (let ((temp-file (make-temp-file "copilot-showdoc")))
         (unwind-protect
@@ -2345,7 +2354,40 @@ Return the resulting `user-error' message string."
   (describe "copilot--path-to-uri"
     (it "creates a file URI for unix paths"
       (expect (copilot--path-to-uri "/home/user/project")
-              :to-match "^file:///home/user/project")))
+              :to-match "^file:///home/user/project"))
+
+    (it "percent-encodes characters that would end the path"
+      (expect (copilot--path-to-uri "/home/u/C#/a b/100%/x?.cs")
+              :to-equal "file:///home/u/C%23/a%20b/100%25/x%3F.cs"))
+
+    (it "percent-encodes non-ASCII characters as UTF-8"
+      (expect (copilot--path-to-uri "/home/u/café/a.py")
+              :to-equal "file:///home/u/caf%C3%A9/a.py"))
+
+    (it "keeps the drive letter of a Windows path"
+      (let ((system-type 'windows-nt))
+        (expect (copilot--path-to-uri "c:/Users/me/a b.py")
+                :to-equal "file:///c:/Users/me/a%20b.py"))))
+
+  (describe "copilot--uri-to-path"
+    (it "round-trips paths with reserved characters"
+      (let ((path "/home/u/C#/100%/x?.cs"))
+        (expect (copilot--uri-to-path (copilot--path-to-uri path))
+                :to-equal path)))
+
+    (it "decodes UTF-8 into a multibyte path"
+      (let ((path (copilot--uri-to-path "file:///home/u/caf%C3%A9/na%C3%AFve.py")))
+        (expect path :to-equal "/home/u/café/naïve.py")
+        (expect (multibyte-string-p path) :to-be-truthy)))
+
+    (it "drops the slash before a Windows drive letter"
+      (let ((system-type 'windows-nt))
+        (expect (copilot--uri-to-path "file:///c:/Users/me/a%20b.py")
+                :to-equal "c:/Users/me/a b.py")))
+
+    (it "returns non-file URIs unchanged"
+      (expect (copilot--uri-to-path "untitled:Untitled-1")
+              :to-equal "untitled:Untitled-1")))
 
   (describe "copilot--ensure-doc-open"
     (it "sends didOpen when buffer is not yet registered"

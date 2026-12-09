@@ -334,12 +334,8 @@ meaningless once the text has changed."
 
 (defun copilot-nes--cancel-request ()
   "Cancel the NES request in flight, if any."
-  (when copilot-nes--request-id
-    (when (copilot--connection-alivep)
-      (jsonrpc-notify copilot--connection
-                      '$/cancelRequest
-                      (list :id copilot-nes--request-id)))
-    (setq copilot-nes--request-id nil)))
+  (copilot--cancel-request copilot-nes--request-id)
+  (setq copilot-nes--request-id nil))
 
 (defun copilot-nes--request ()
   "Request a NES suggestion from the Copilot server."

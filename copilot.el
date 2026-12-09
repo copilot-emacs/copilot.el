@@ -2067,6 +2067,12 @@ Uppercase CHAR disables `case-fold-search', mirroring `zap-to-char'."
             (pcase-let ((`(,start ,end ,balanced-text) fixed-completion))
               (copilot--display-overlay-completion balanced-text command full-insert-text start end))))))))
 
+(defvar-local copilot--doc-uri nil
+  "URI the current buffer is open under in the server, or nil.
+The buffer's URI follows its file or buffer name, which `write-file',
+`set-visited-file-name' or `rename-buffer' can change after the buffer
+was opened.")
+
 (defun copilot--ensure-doc-open ()
   "Ensure the current buffer has been opened with the Copilot server.
 Sends workspace folder and `textDocument/didOpen' notifications if
@@ -2085,10 +2091,15 @@ the buffer has not been registered yet.  Safe to call multiple times."
                                                         :name (file-name-nondirectory
                                                                (directory-file-name root))))
                                    :removed [])))))
+  ;; Close a buffer opened under another URI before opening it under the
+  ;; current one, as the server knows it by the URI alone.
+  (unless (equal copilot--doc-uri (copilot--get-uri))
+    (copilot--on-doc-close))
   (unless (seq-contains-p copilot--opened-buffers (current-buffer))
     (add-to-list 'copilot--opened-buffers (current-buffer))
+    (setq copilot--doc-uri (copilot--get-uri))
     (copilot--notify 'textDocument/didOpen
-                     (list :textDocument (list :uri (copilot--get-uri)
+                     (list :textDocument (list :uri copilot--doc-uri
                                                :languageId (copilot--get-language-id)
                                                :version copilot--doc-version
                                                :text (copilot--get-source))))))
@@ -2096,9 +2107,11 @@ the buffer has not been registered yet.  Safe to call multiple times."
 (defun copilot--doc-opened-p ()
   "Return non-nil if the current buffer is open in the running server.
 A buffer opened in a server that has since died is not: the server that
-replaces it has never seen the buffer."
+replaces it has never seen the buffer.  Nor is one whose URI has changed
+since it was opened, which has to be reopened under the new one."
   (and (copilot--connection-alivep)
-       (seq-contains-p copilot--opened-buffers (current-buffer))))
+       (seq-contains-p copilot--opened-buffers (current-buffer))
+       (equal copilot--doc-uri (copilot--get-uri))))
 
 (defun copilot--on-doc-focus (window)
   "Notify that the document WINDOW has been focussed or opened."
@@ -2117,8 +2130,10 @@ replaces it has never seen the buffer."
   (when (seq-contains-p copilot--opened-buffers (current-buffer))
     (when (copilot--connection-alivep)
       (jsonrpc-notify copilot--connection 'textDocument/didClose
-                      (list :textDocument (list :uri (copilot--get-uri)))))
-    (setq copilot--opened-buffers (delete (current-buffer) copilot--opened-buffers))))
+                      (list :textDocument
+                            (list :uri (or copilot--doc-uri (copilot--get-uri))))))
+    (setq copilot--opened-buffers (delete (current-buffer) copilot--opened-buffers))
+    (setq copilot--doc-uri nil)))
 
 ;;;###autoload
 (defun copilot-complete ()
@@ -2202,7 +2217,7 @@ Fetch the changes and notify the language server."
                             :text (buffer-substring-no-properties beg end)))))
                (copilot--notify
                 'textDocument/didChange
-                (list :textDocument (list :uri (copilot--get-uri)
+                (list :textDocument (list :uri copilot--doc-uri
                                           :version copilot--doc-version)
                       :contentChanges (vector change))))))))
     (error

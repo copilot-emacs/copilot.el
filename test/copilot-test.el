@@ -745,6 +745,7 @@ Return the resulting `user-error' message string."
 
     (it "sends didChange for an opened buffer"
       (with-temp-buffer
+        (setq copilot--doc-uri (copilot--get-uri))
         (let ((copilot--opened-buffers (list (current-buffer)))
               (copilot--connection t)
               (tracker (track-changes-register #'ignore)))
@@ -1993,12 +1994,77 @@ Return the resulting `user-error' message string."
 
     (it "is a no-op when buffer is already registered"
       (with-temp-buffer
+        (setq copilot--doc-uri (copilot--get-uri))
         (let ((copilot--opened-buffers (list (current-buffer)))
               (copilot--connection t))
           (spy-on 'copilot--connection-alivep :and-return-value t)
           (spy-on 'jsonrpc-notify)
           (copilot--ensure-doc-open)
-          (expect 'jsonrpc-notify :not :to-have-been-called))))))
+          (expect 'jsonrpc-notify :not :to-have-been-called))))
+
+    (describe "after the buffer's URI changes"
+      :var (uris)
+      (before-each
+        (spy-on 'copilot--connection-alivep :and-return-value t)
+        (spy-on 'copilot--workspace-root)
+        (spy-on 'jsonrpc-notify)
+        (setq uris (lambda ()
+                     (mapcar (lambda (args)
+                               (list (nth 1 args)
+                                     (plist-get (plist-get (nth 2 args)
+                                                           :textDocument)
+                                                :uri)))
+                             (spy-calls-all-args 'jsonrpc-notify)))))
+
+      (it "closes the old document and opens the new one"
+        (with-temp-buffer
+          (let ((copilot--opened-buffers nil)
+                (copilot--connection t)
+                (old-uri (copilot--get-uri)))
+            (copilot--ensure-doc-open)
+            ;; Like the first save of a buffer that visited no file.
+            (setq buffer-file-name (expand-file-name "/tmp/project/new.py"))
+            (copilot--ensure-doc-open)
+            (expect (funcall uris)
+                    :to-equal `((textDocument/didOpen ,old-uri)
+                                (textDocument/didClose ,old-uri)
+                                (textDocument/didOpen ,(copilot--get-uri))))
+            (setq buffer-file-name nil))))
+
+      (it "reopens a renamed buffer on focus"
+        (with-temp-buffer
+          (let ((copilot--opened-buffers nil)
+                (copilot--connection t)
+                (copilot-mode t))
+            (copilot--ensure-doc-open)
+            (rename-buffer (generate-new-buffer-name "renamed"))
+            (copilot--on-doc-focus (selected-window))
+            (expect (mapcar #'car (funcall uris))
+                    :to-equal '(textDocument/didOpen textDocument/didClose
+                                textDocument/didOpen)))))
+
+      (it "sends no didChange under either URI until it is reopened"
+        (with-temp-buffer
+          (let ((copilot--opened-buffers nil)
+                (copilot--connection t)
+                (tracker (track-changes-register #'ignore)))
+            (copilot--ensure-doc-open)
+            (rename-buffer (generate-new-buffer-name "renamed"))
+            (insert "x")
+            (copilot--track-changes-signal tracker)
+            (expect (mapcar #'car (funcall uris))
+                    :to-equal '(textDocument/didOpen)))))
+
+      (it "is closed under the URI it was opened with"
+        (with-temp-buffer
+          (let ((copilot--opened-buffers nil)
+                (copilot--connection t)
+                (old-uri (copilot--get-uri)))
+            (copilot--ensure-doc-open)
+            (rename-buffer (generate-new-buffer-name "renamed"))
+            (copilot--on-doc-close)
+            (expect (cadr (funcall uris))
+                    :to-equal `(textDocument/didClose ,old-uri))))))))
 
 ;;
 ;; copilot-balancer

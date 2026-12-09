@@ -9,6 +9,7 @@
 - Open buffers again in a language server restarted after a crash, instead of sending it changes and completion requests for documents it never saw, and stop showing progress in the mode line that a server reported before it shut down or died. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Restart the language server when it has exited with status 0, which was taken for a server still running, so every later request failed with "Process copilot server not running". ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Close and reopen a buffer in the language server when its major mode changes (as `revert-buffer` also does unless it preserves modes), instead of leaving the server with the old text and language while the buffer's changes went unreported, and remove a completion shown at that moment rather than stranding it on screen. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Reopen a buffer in the language server under its new URI after `write-file`, the first save of a buffer that visited no file, `set-visited-file-name` or `rename-buffer`, instead of sending changes and completion requests for a URI the server had never opened while the old document stayed open there. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

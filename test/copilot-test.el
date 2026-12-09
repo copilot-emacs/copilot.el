@@ -1980,7 +1980,62 @@ Return the resulting `user-error' message string."
           (funcall reply [(:insertText "foo()"
                            :range (:start (:line 0 :character 0)
                                    :end (:line 0 :character 3)))])
-          (expect (copilot--overlay-visible) :not :to-be-truthy)))))
+          (expect (copilot--overlay-visible) :not :to-be-truthy))))
+
+    (it "asks again instead of cycling items fetched before a typed char"
+      (with-temp-buffer
+        (insert "foo")
+        (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot-indent-offset-warning-disable t))
+          (copilot-complete)
+          (funcall reply [(:insertText "foo(a)"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 3)))
+                          (:insertText "foo(b)"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 3)))])
+          ;; As after the command that requested it.
+          (setq copilot--completion-initiated-p nil)
+          ;; Type the suggestion's first char: the overlay just shrinks.
+          (let ((last-command-event ?\()
+                (this-command 'self-insert-command))
+            (self-insert-command 1)
+            (copilot--post-command))
+          (expect (copilot-current-completion) :to-equal "a)")
+          (copilot-next-completion)
+          (expect 'jsonrpc--async-request-1 :to-have-been-called-times 2)
+          (expect (buffer-string) :to-equal "foo(")
+          (funcall reply [(:insertText "foo(a)"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 4)))
+                          (:insertText "foo(b)"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 4)))])
+          ;; The new items come in already cycled once.
+          (expect (copilot-current-completion) :to-equal "b)")
+          (copilot-accept-completion)
+          (expect (buffer-string) :to-equal "foo(b)"))))
+
+    (it "asks again instead of cycling items fetched before a partial accept"
+      (with-temp-buffer
+        (insert "x = ")
+        (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot-indent-offset-warning-disable t))
+          (copilot-complete)
+          (funcall reply [(:insertText "x = foo + bar"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 4)))
+                          (:insertText "x = foo * baz"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 4)))])
+          (copilot-accept-completion-by-word)
+          (expect (buffer-string) :to-equal "x = foo")
+          (copilot-next-completion)
+          (expect 'jsonrpc--async-request-1 :to-have-been-called-times 2)
+          (copilot-accept-completion)
+          (expect (buffer-string) :to-equal "x = foo + bar")))))
 
   ;;
   ;; Native installation helpers

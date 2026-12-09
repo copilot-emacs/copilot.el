@@ -1928,8 +1928,24 @@ disable them, rebind or clear this map, for example
     (setq copilot--overlay (make-overlay 1 1 nil nil t))
     (overlay-put copilot--overlay 'priority 100)
     (overlay-put
-     copilot--overlay 'keymap-overlay (copilot--get-or-create-keymap-overlay)))
+     copilot--overlay 'keymap-overlay (copilot--get-or-create-keymap-overlay))
+    (dolist (hook '(modification-hooks insert-in-front-hooks insert-behind-hooks))
+      (overlay-put copilot--overlay hook (list #'copilot--overlay-modified))))
   copilot--overlay)
+
+(defun copilot--overlay-modified (_ov after &rest _)
+  "Clear the completion overlay once the text under it has changed.
+Called from the overlay's modification hooks, with AFTER non-nil after
+the change.  Text inserted there by other code, say a chat command
+filling in a commit message, would otherwise be hidden by the overlay
+and then deleted by accepting it.  Typing is left to
+`copilot--post-command', which keeps the overlay when the character
+typed is the completion's next one.  So is vterm, which redraws the
+line under the overlay from its process filter after every input."
+  (when (and after
+             (not (eq this-command 'self-insert-command))
+             (not (derived-mode-p 'vterm-mode)))
+    (copilot-clear-overlay)))
 
 (defun copilot--overlay-end (ov)
   "Return the end position of overlay OV."

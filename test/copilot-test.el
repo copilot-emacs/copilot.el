@@ -2801,4 +2801,69 @@ Return the resulting `user-error' message string."
             (copilot-accept-completion-by-word)
             (expect (buffer-string) :to-equal "(let ((x (+ 1 2)) ; trailing"))))))
 
+(describe "copilot completion overlay"
+  (describe "and edits under it"
+    (before-each
+      (spy-on 'copilot--notify))
+
+    (it "goes away when other code inserts text at a ghost at end of line"
+      (with-temp-buffer
+        (insert "\n# Please enter the commit message\n")
+        (goto-char (point-min))
+        (copilot--display-overlay-completion "Fix" nil "Fix" (point) (point))
+        (expect (copilot--overlay-visible) :to-be-truthy)
+        ;; E.g. `copilot-chat-insert-commit-message' when the reply lands.
+        (insert "Add the frobnicator")
+        (expect (copilot--overlay-visible) :not :to-be-truthy)
+        (expect (copilot-accept-completion) :not :to-be-truthy)
+        (expect (buffer-substring (point-min) (line-end-position))
+                :to-equal "Add the frobnicator")))
+
+    (it "goes away when other code inserts text under a mid-line ghost"
+      (with-temp-buffer
+        (insert "foo(bar)\n")
+        (goto-char 5)
+        (copilot--display-overlay-completion "x, " nil "x, " (point) (point))
+        (save-excursion (insert "INSERTED\n"))
+        (expect (copilot--overlay-visible) :not :to-be-truthy)
+        (expect (buffer-string) :to-equal "foo(INSERTED\nbar)\n")))
+
+    (it "is left to vterm, which redraws the line under it after every input"
+      (with-temp-buffer
+        (setq major-mode 'vterm-mode)
+        (insert "$ git sta\n")
+        (goto-char 10)
+        (copilot--display-overlay-completion "tus" nil "tus" (point) (point))
+        ;; vterm rewrites the line from its process filter.
+        (let ((this-command nil))
+          (delete-region (line-beginning-position) (line-end-position))
+          (insert "$ git sta"))
+        (expect (copilot--overlay-visible) :to-be-truthy)))
+
+    (it "stays while the user types the completion's next character"
+      (with-temp-buffer
+        (insert "foo")
+        (copilot--display-overlay-completion "(a)" nil "foo(a)" (point) (point))
+        (let ((last-command-event ?\()
+              (this-command 'self-insert-command))
+          (self-insert-command 1)
+          (copilot--post-command))
+        (expect (buffer-string) :to-equal "foo(")
+        (expect (copilot-current-completion) :to-equal "a)")))
+
+    (it "stays when electric-pair-mode closes the character typed"
+      (with-temp-buffer
+        (electric-pair-local-mode 1)
+        (insert "foo")
+        (copilot--display-overlay-completion "(a)" nil "foo(a)" (point) (point))
+        (let ((last-command-event ?\()
+              (this-command 'self-insert-command))
+          (self-insert-command 1)
+          (copilot--post-command))
+        (expect (buffer-string) :to-equal "foo()")
+        (expect (copilot-current-completion) :to-equal "a)")
+        (spy-on 'copilot--async-request)
+        (copilot-accept-completion)
+        (expect (buffer-string) :to-equal "foo(a)")))))
+
 ;;; copilot-test.el ends here

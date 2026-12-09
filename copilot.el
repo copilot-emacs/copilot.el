@@ -2155,21 +2155,26 @@ Fetch the changes and notify the language server."
         (track-changes-fetch
          id
          (lambda (beg end before)
-           (unless (eq before 'error)
-             (save-restriction
-               (widen)
-               (let* ((new-text (buffer-substring-no-properties beg end))
-                      (start-pos (copilot--lsp-pos beg))
-                      (end-pos (copilot--lsp-range-end-from-oldtext beg (or before ""))))
-                 (cl-incf copilot--doc-version)
-                 (copilot--notify
-                  'textDocument/didChange
-                  (list :textDocument (list :uri (copilot--get-uri)
-                                            :version copilot--doc-version)
-                        :contentChanges
-                        (vector
-                         (list :range (list :start start-pos :end end-pos)
-                               :text new-text))))))))))
+           (let ((change
+                  (if (eq before 'error)
+                      ;; `track-changes' lost sync (after an edit through an
+                      ;; indirect buffer, say).  Resend the text the way
+                      ;; didOpen did, so `copilot--line-bias' still matches
+                      ;; the window the server holds.  didOpen already
+                      ;; warned about a buffer over `copilot-max-char'.
+                      (let ((copilot-max-char-warning-disable t))
+                        (list :text (copilot--get-source)))
+                    (list :range
+                          (list :start (copilot--lsp-pos beg)
+                                :end (copilot--lsp-range-end-from-oldtext
+                                      beg (or before "")))
+                          :text (buffer-substring-no-properties beg end)))))
+             (cl-incf copilot--doc-version)
+             (copilot--notify
+              'textDocument/didChange
+              (list :textDocument (list :uri (copilot--get-uri)
+                                        :version copilot--doc-version)
+                    :contentChanges (vector change)))))))
     (error
      (copilot--log 'error "Change fetch failed: %s" (error-message-string err)))))
 

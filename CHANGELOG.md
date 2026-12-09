@@ -2,6 +2,10 @@
 
 ## main (unreleased)
 
+### Bug Fixes
+
+- Resend the whole buffer to the language server when `track-changes` loses track of it (after an edit made through an indirect buffer, for instance), instead of skipping the change and leaving the server with a stale copy. ([#561](https://github.com/copilot-emacs/copilot.el/pull/561))
+
 ## 0.10.1 (2026-12-09)
 
 ### Bug Fixes

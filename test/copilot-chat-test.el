@@ -852,19 +852,30 @@
         (emacs-lisp-mode)
         (insert "(defun foo () nil)")
         (let* ((source-buf (current-buffer))
-               (chat-buf (get-buffer-create "*copilot-chat-test-ctx*")))
+               (chat-buf (get-buffer-create copilot-chat--buffer-name)))
           (unwind-protect
               (progn
                 (with-current-buffer chat-buf
                   (copilot-chat-mode)
                   (setq copilot-chat--source-buffer source-buf))
-                (with-current-buffer chat-buf
-                  (let ((result (copilot-chat--handle-context
+                ;; jsonrpc dispatches requests inside `with-temp-buffer',
+                ;; so the handler never runs with the chat buffer current.
+                (let* ((reply (with-temp-buffer
+                                (copilot--handle-request
+                                 nil 'conversation/context
                                  (list :skillId "current-editor"))))
-                    (expect result :to-be-truthy)
-                    (expect (plist-get result :languageId) :to-equal "emacs-lisp")
-                    (expect (plist-get result :source) :to-match "defun foo"))))
-            (kill-buffer chat-buf))))))
+                       (result (aref reply 0)))
+                  (expect result :to-be-truthy)
+                  (expect (plist-get result :languageId) :to-equal "emacs-lisp")
+                  (expect (plist-get result :source) :to-match "defun foo")))
+            (kill-buffer chat-buf)))))
+
+    (it "returns nil for current-editor when there is no chat buffer"
+      (when (get-buffer copilot-chat--buffer-name)
+        (kill-buffer copilot-chat--buffer-name))
+      (expect (copilot-chat--handle-context
+               (list :skillId "current-editor"))
+              :to-be nil)))
 
   (describe "copilot-chat--tuple-reply"
     (it "wraps the handler result in a [result, error] pair"

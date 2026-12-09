@@ -1067,7 +1067,11 @@ object makes it fail with \"is not iterable\"."
 Return editor context for the requested skill."
   (let ((skill-id (plist-get msg :skillId)))
     (if (equal skill-id "current-editor")
-        (copilot-chat--generate-context-doc)
+        ;; jsonrpc runs request handlers in a scratch buffer, so read
+        ;; the source buffer from the chat buffer.
+        (when-let* ((chat (get-buffer copilot-chat--buffer-name)))
+          (with-current-buffer chat
+            (copilot-chat--generate-context-doc)))
       ;; Unknown skill — return empty context
       nil)))
 

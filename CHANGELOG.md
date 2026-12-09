@@ -11,6 +11,7 @@
 - Close and reopen a buffer in the language server when its major mode changes (as `revert-buffer` also does unless it preserves modes), instead of leaving the server with the old text and language while the buffer's changes went unreported, and remove a completion shown at that moment rather than stranding it on screen. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Reopen a buffer in the language server under its new URI after `write-file`, the first save of a buffer that visited no file, `set-visited-file-name` or `rename-buffer`, instead of sending changes and completion requests for a URI the server had never opened while the old document stayed open there. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Stop `copilot-diagnose` (`d` in `copilot-menu`) from turning `copilot-mode` on in a buffer `global-copilot-mode` leaves alone, such as the chat buffer, whose every streamed chunk then went to the server as a change; it sends its test request for an empty internal buffer there instead. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Stop showing chat turns in the `copilot-mode` lighter (as "Conversation <id> Turn <id>", stuck there for good once a turn was cancelled): only progress the server reports on work it started itself, under a token it created, is shown now. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

@@ -360,6 +360,12 @@ though its siblings are camelCase; this matches the wire format.")
   "Hash table of active progress sessions, keyed by token.
 Each value is a plist with :title, :message, and :percentage.")
 
+(defvar copilot--progress-tokens (make-hash-table :test 'equal)
+  "Set of the progress tokens the server created, as hash table keys.
+Only progress reported under these is shown in the mode line: the rest
+reports on requests made with a token of the client's own (such as chat
+turns), which the code that made them follows itself.")
+
 (defun copilot--progress-lighter ()
   "Compute mode-line progress indicator from active sessions.
 Returns nil when no active sessions.  Otherwise returns a string
@@ -846,6 +852,7 @@ reaped by Emacs anyway, so the `exit' notification is enough."
     (setq copilot--opened-buffers nil)
     (setq copilot--workspace-folders nil)
     (clrhash copilot--progress-sessions)
+    (clrhash copilot--progress-tokens)
     (setq copilot--status nil)
     (setq copilot--reported-status nil)
     (setq copilot--quota nil)))
@@ -929,11 +936,15 @@ and logs a TypeError on every start.  Send an empty object instead."
 
 (defun copilot--client-capabilities ()
   "Return the client capabilities sent in the `initialize' request.
+The `window' block lets the server report the progress of work it
+starts itself, under tokens it creates with `window/workDoneProgress/create'.
 The `copilot' block opts into server features the user has enabled:
 public-code citations (`copilot/ipCodeCitation') and, for whole-codebase
 semantic search, watched files (`copilot/watchedFiles')."
   `(:workspace
     (:workspaceFolders t)
+    :window
+    (:workDoneProgress t)
     :textDocument
     (:inlineCompletion (:dynamicRegistration :json-false))
     :copilot
@@ -968,6 +979,7 @@ You can change the installed version with `M-x copilot-reinstall-server` or remo
     (setq copilot--opened-buffers nil)
     (setq copilot--workspace-folders nil)
     (clrhash copilot--progress-sessions)
+    (clrhash copilot--progress-tokens)
     (copilot--log 'info "Copilot server started.")
     (let* ((root (copilot--workspace-root))
            (root-uri (when root (copilot--path-to-uri root)))
@@ -1718,28 +1730,38 @@ publicly available code), unrelated to Emacs `xref' cross-references."
            (list :success t)))
      (error (list :success :json-false)))))
 
+(copilot-on-request
+ 'window/workDoneProgress/create
+ (lambda (msg)
+   (puthash (plist-get msg :token) t copilot--progress-tokens)
+   nil))
+
 (copilot-on-notification
  '$/progress
  (lambda (msg)
    (copilot--dbind (token value) msg
-     (let ((kind (plist-get value :kind)))
-       (cond
-        ((equal kind "begin")
-         (puthash token
-                  (list :title (plist-get value :title)
-                        :message (plist-get value :message)
-                        :percentage (plist-get value :percentage))
-                  copilot--progress-sessions))
-        ((equal kind "report")
-         (let ((session (gethash token copilot--progress-sessions)))
-           (when session
-             (when (plist-member value :message)
-               (plist-put session :message (plist-get value :message)))
-             (when (plist-member value :percentage)
-               (plist-put session :percentage (plist-get value :percentage))))))
-        ((equal kind "end")
-         (remhash token copilot--progress-sessions)))
-       (force-mode-line-update t)))))
+     ;; Chat turns report progress too, under tokens of their own that
+     ;; the lighter doesn't show: leave the mode line alone for them.
+     (when (gethash token copilot--progress-tokens)
+       (let ((kind (plist-get value :kind)))
+         (cond
+          ((equal kind "begin")
+           (puthash token
+                    (list :title (plist-get value :title)
+                          :message (plist-get value :message)
+                          :percentage (plist-get value :percentage))
+                    copilot--progress-sessions))
+          ((equal kind "report")
+           (let ((session (gethash token copilot--progress-sessions)))
+             (when session
+               (when (plist-member value :message)
+                 (plist-put session :message (plist-get value :message)))
+               (when (plist-member value :percentage)
+                 (plist-put session :percentage (plist-get value :percentage))))))
+          ((equal kind "end")
+           (remhash token copilot--progress-sessions)
+           (remhash token copilot--progress-tokens)))
+         (force-mode-line-update t))))))
 
 (defun copilot--get-panel-completions (callback)
   "Get panel completions with CALLBACK."

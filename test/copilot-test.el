@@ -998,6 +998,16 @@ Return the resulting `user-error' message string."
                              :other)
                   :to-equal "value"))))
 
+    (it "leaves the user's nested settings untouched when merging the model"
+      (let ((copilot-completion-model "gpt-4o")
+            (copilot-lsp-settings (list :github (list :copilot (list :other "value")))))
+        (copilot--effective-lsp-settings)
+        (expect copilot-lsp-settings
+                :to-equal '(:github (:copilot (:other "value"))))
+        (setq copilot-completion-model nil)
+        (expect (copilot--effective-lsp-settings)
+                :to-equal '(:github (:copilot (:other "value"))))))
+
     (it "omits :mcp when no servers are configured"
       (let ((copilot-completion-model nil)
             (copilot-mcp-servers nil)

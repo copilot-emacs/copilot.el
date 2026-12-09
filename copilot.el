@@ -929,7 +929,9 @@ Return nil when no servers are configured or encoding fails."
 
 (defun copilot--effective-lsp-settings ()
   "Return the effective LSP settings, including completion model and MCP."
-  (let ((settings (copy-sequence copilot-lsp-settings)))
+  ;; `plist-put' below edits the nested plists in place, so copy them
+  ;; all, or the model would be written into the user's own value.
+  (let ((settings (copy-tree copilot-lsp-settings)))
     (when copilot-completion-model
       (let* ((github (or (plist-get settings :github) '()))
              (copilot-section (or (plist-get github :copilot) '())))

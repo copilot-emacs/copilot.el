@@ -800,6 +800,41 @@ paths: it leaves no timer running and no indicator behind."
   (setq copilot-chat--request-id nil)
   (force-mode-line-update))
 
+(defun copilot-chat--busy-p ()
+  "Return non-nil while the current chat buffer has a turn in flight.
+That is from the moment a message is sent, well before the server
+acknowledges it with its first progress notification, until the turn
+ends."
+  (or copilot-chat--streaming-p copilot-chat--current-request))
+
+(defun copilot-chat--live-turn-p (chat-buf token)
+  "Return non-nil when TOKEN is still the turn CHAT-BUF is waiting on.
+A reply that arrives after its turn was stopped or reset, or after
+CHAT-BUF was killed, must leave the chat alone."
+  (and (buffer-live-p chat-buf)
+       (equal token
+              (buffer-local-value 'copilot-chat--work-done-token chat-buf))))
+
+(defun copilot-chat--cancel-turn ()
+  "Cancel the turn in flight in the current chat buffer, if any.
+Ask the server to stop working on it, and drop the turn's streaming and
+capture state, so whatever the server still sends for it (progress, its
+reply or an error) is ignored."
+  (when (and copilot-chat--request-id (copilot--connection-alivep))
+    (jsonrpc-notify copilot--connection
+                    '$/cancelRequest
+                    (list :id copilot-chat--request-id)))
+  (copilot-chat--end-streaming)
+  (copilot-chat--remove-active-tokens (current-buffer))
+  ;; A cancelled retry keeps the original exchange in place.
+  (copilot-chat--finish-retry nil)
+  ;; The cancelled turn's end will never arrive; drop its capture
+  ;; state so the busy guards don't wedge the chat closed.
+  (setq copilot-chat--work-done-token nil
+        copilot-chat--current-request nil
+        copilot-chat--reply-chunks nil
+        copilot-chat--turn-start-time nil))
+
 (defun copilot-chat--handle-request-error (err label)
   "Handle error ERR from a chat request identified by LABEL.
 Resets streaming state, displays the error in the chat buffer,
@@ -2242,13 +2277,14 @@ CALLBACK is called with the response containing conversationId and
 turnId.  Turns restored by `copilot-chat-restore' are replayed ahead
 of MESSAGE, so the new conversation picks up the saved context."
   (let ((token (format "copilot-chat-%s" (float-time)))
+        (chat-buf (get-buffer copilot-chat--buffer-name))
         (restored nil))
     ;; A fresh conversation starts with a clean slate of session approvals
     ;; and no leftover tool-input edits.
     (setq copilot-chat--session-approved-tools nil)
     (setq copilot-chat--tool-edits nil)
     (copilot-chat--maybe-warn-model-lacks-tools)
-    (with-current-buffer (get-buffer copilot-chat--buffer-name)
+    (with-current-buffer chat-buf
       (setq copilot-chat--work-done-token token)
       (setq copilot-chat--current-request message
             copilot-chat--last-request message
@@ -2267,30 +2303,40 @@ of MESSAGE, so the new conversation picks up the saved context."
                    :source "panel")
              (copilot-chat--conversation-params))
             :success-fn (lambda (result)
-                          (when-let* ((buf (get-buffer
-                                            copilot-chat--buffer-name)))
-                            (with-current-buffer buf
-                              (copilot-chat--consume-references)
-                              ;; The restored turns are now part of the
-                              ;; server-side conversation; replaying them
-                              ;; again would duplicate the context.  Only
-                              ;; clear the exact set this create sent: a
-                              ;; restore run in the meantime must not
-                              ;; have its freshly stashed turns dropped
-                              ;; by a stale response.
-                              (when (eq copilot-chat--restored-turns
-                                        restored)
-                                (setq copilot-chat--restored-turns nil))))
                           (when (copilot-chat--agent-mode-p)
                             (copilot-chat--register-tools))
-                          (funcall callback result))
+                          (if (copilot-chat--live-turn-p chat-buf token)
+                              (progn
+                                (with-current-buffer chat-buf
+                                  (copilot-chat--consume-references)
+                                  ;; The restored turns are now part of
+                                  ;; the server-side conversation;
+                                  ;; replaying them again would duplicate
+                                  ;; the context.  Only clear the exact
+                                  ;; set this create sent: a restore run
+                                  ;; in the meantime must not have its
+                                  ;; freshly stashed turns dropped by a
+                                  ;; stale response.
+                                  (when (eq copilot-chat--restored-turns
+                                            restored)
+                                    (setq copilot-chat--restored-turns nil)))
+                                (funcall callback result))
+                            ;; The turn was stopped or reset before the
+                            ;; chat learned its conversation; don't leave
+                            ;; that conversation behind on the server.
+                            (let ((id (plist-get result :conversationId)))
+                              (unless (and (buffer-live-p chat-buf)
+                                           (equal id (buffer-local-value
+                                                      'copilot-chat--conversation-id
+                                                      chat-buf)))
+                                (copilot-chat--destroy-one-shot id)))))
             :error-fn (lambda (err)
                         (copilot-chat--handle-request-error err "create"))
             ;; The server replies only once the whole turn is done, which
             ;; can take minutes; a timeout would drop the reply and with
             ;; it the conversation id.
             :timeout nil)))
-      (with-current-buffer (get-buffer copilot-chat--buffer-name)
+      (with-current-buffer chat-buf
         (setq copilot-chat--request-id req-id)))))
 
 (defun copilot-chat--send-turn (message)
@@ -2321,7 +2367,7 @@ of MESSAGE, so the new conversation picks up the saved context."
                 ;; follow-up without it drops back to Ask mode.
                 (copilot-chat--conversation-params))
                :success-fn (lambda (result)
-                             (when (buffer-live-p chat-buf)
+                             (when (copilot-chat--live-turn-p chat-buf token)
                                (with-current-buffer chat-buf
                                  (copilot-chat--consume-references)
                                  (setq copilot-chat--current-turn-id
@@ -2340,6 +2386,10 @@ of MESSAGE, so the new conversation picks up the saved context."
   (let ((chat-buf (get-buffer copilot-chat--buffer-name)))
     (when (and chat-buf (buffer-live-p chat-buf))
       (with-current-buffer chat-buf
+        ;; A turn still in flight would keep streaming into the chat, and
+        ;; its late reply bring the destroyed conversation back.  It may
+        ;; not even have a conversation id yet, so stop it regardless.
+        (copilot-chat--cancel-turn)
         (when copilot-chat--conversation-id
           (when (copilot--connection-alivep)
             (copilot--async-request
@@ -2347,9 +2397,7 @@ of MESSAGE, so the new conversation picks up the saved context."
              (list :conversationId copilot-chat--conversation-id)))
           (setq copilot-chat--conversation-id nil)
           (setq copilot-chat--current-turn-id nil)
-          (setq copilot-chat--follow-up nil)
-          (copilot-chat--end-streaming)
-          (copilot-chat--remove-active-tokens chat-buf))))))
+          (setq copilot-chat--follow-up nil))))))
 
 (defun copilot-chat--destroy-one-shot (conversation-id)
   "Destroy the one-shot conversation CONVERSATION-ID, if any.
@@ -4119,29 +4167,19 @@ command."
 ;;;###autoload
 (defun copilot-chat-stop ()
   "Cancel the in-flight request and stop streaming.
-When nothing is streaming in the chat buffer, cancel any pending
+When the chat buffer has no turn in flight, cancel any pending
 one-shot request (e.g. `copilot-chat-insert-commit-message') instead;
 only when there is nothing to cancel at all, reset the conversation."
   (interactive)
   (let ((chat-buf (get-buffer copilot-chat--buffer-name)))
     (cond
+     ;; Not only while streaming: a turn the server has yet to begin
+     ;; answering is just as much in flight.
      ((and chat-buf
-           (buffer-local-value 'copilot-chat--streaming-p chat-buf))
+           (with-current-buffer chat-buf (copilot-chat--busy-p)))
       (with-current-buffer chat-buf
-        (when (and copilot-chat--request-id (copilot--connection-alivep))
-          (jsonrpc-notify copilot--connection
-                          '$/cancelRequest
-                          (list :id copilot-chat--request-id)))
-        (copilot-chat--end-streaming)
-        (copilot-chat--insert-error "Cancelled")
-        (copilot-chat--remove-active-tokens chat-buf)
-        ;; A cancelled retry keeps the original exchange in place.
-        (copilot-chat--finish-retry nil)
-        ;; The cancelled turn's end will never arrive; drop its capture
-        ;; state so the busy guards don't wedge the chat closed.
-        (setq copilot-chat--current-request nil
-              copilot-chat--reply-chunks nil
-              copilot-chat--turn-start-time nil)))
+        (copilot-chat--cancel-turn)
+        (copilot-chat--insert-error "Cancelled")))
      ((copilot-chat--cancel-one-shots))
      (t (copilot-chat-reset)))))
 

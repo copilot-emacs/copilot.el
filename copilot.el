@@ -1450,11 +1450,15 @@ Point must be at line beginning before calling this."
 
 (defun copilot--lsp-pos (&optional pos)
   "Return an LSP position plist for buffer POS.
-POS defaults to point.  Character offset is in UTF-16 code units."
+POS defaults to point.  Character offset is in UTF-16 code units.
+Lines are counted from the start of the buffer, never from the start of
+a narrowing, less `copilot--line-bias'."
   (save-excursion
-    (when pos (goto-char pos))
-    (list :line (- (line-number-at-pos) copilot--line-bias)
-          :character (copilot--utf16-offset))))
+    (save-restriction
+      (widen)
+      (when pos (goto-char pos))
+      (list :line (- (line-number-at-pos) copilot--line-bias)
+            :character (copilot--utf16-offset)))))
 
 (defun copilot--generate-doc ()
   "Generate doc parameters for completion request."

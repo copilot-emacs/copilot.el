@@ -37,6 +37,7 @@
 - Send a new `copilot-completion-model` set with `setopt` or `customize` to the running server right away, as `copilot-lsp-settings` and `copilot-mcp-servers` already do, instead of only on the next restart. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Send `copilot-mcp-servers` as the `github.copilot.mcp` setting, where the language server looks for it, rather than as a top-level `mcp` key it ignores, which kept the configured MCP servers out of agent mode. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Clear a visible completion when other code changes the text under it, e.g. `copilot-chat-insert-commit-message` or `copilot-chat-insert-code-block` inserting at point, instead of hiding the inserted text behind the suggestion until `TAB` deleted it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Stop a character typed in `overwrite-mode` from erasing the rest of the line while a mid-line suggestion is shown; it now replaces one character, as it does without one. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

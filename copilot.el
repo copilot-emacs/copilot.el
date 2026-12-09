@@ -2365,10 +2365,17 @@ Copilot will show completions only if all predicates return t."
   "Handle `pre-command-hook' for Copilot.
 Clear the overlay for commands in `copilot-clear-overlay-on-commands' so
 that display-based motions (such as `beginning-of-visual-line') work
-consistently even when the overlay is visible."
+consistently even when the overlay is visible.
+In `overwrite-mode', also clear a mid-line overlay before a character
+is typed: the overlay's display string makes the rest of the line one
+column wide, so the typed character would replace all of it."
   (when (and this-command
              (copilot--overlay-visible)
-             (memq this-command copilot-clear-overlay-on-commands))
+             (or (memq this-command copilot-clear-overlay-on-commands)
+                 (and overwrite-mode
+                      (not (eolp))
+                      (or (eq this-command 'self-insert-command)
+                          (eq this-original-command 'self-insert-command)))))
     (copilot-clear-overlay)))
 
 (defun copilot--satisfy-trigger-predicates ()

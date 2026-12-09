@@ -883,6 +883,25 @@
     (it "returns nil when there is no error"
       (expect (copilot-chat--error-text nil) :to-be nil)))
 
+  (describe "copilot-chat--handle-request-error"
+    (it "shows a failed request's error message, not the raw error"
+      (let ((buf (get-buffer-create "*copilot-chat-test-request-error*")))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--work-done-token "tok"
+                      copilot-chat--current-request "q"))
+              (spy-on 'message)
+              (copilot-chat--handle-request-error
+               '(:code -32603 :message "Conversation with id c1 does not exist")
+               "turn" buf "tok")
+              (with-current-buffer buf
+                (expect (buffer-string)
+                        :to-match "\\[Error: Conversation with id c1 does not exist\\]")
+                (expect (buffer-string) :not :to-match ":code")))
+          (kill-buffer buf)))))
+
   ;;
   ;; Context handler
   ;;

@@ -862,7 +862,9 @@ buffer happens to be current now."
       (setq copilot-chat--current-request nil
             copilot-chat--reply-chunks nil
             copilot-chat--turn-start-time nil))
-    (copilot-chat--insert-error (format "%s" err) chat-buf)))
+    (copilot-chat--insert-error (or (copilot-chat--error-text err)
+                                    (format "%s" err))
+                                chat-buf)))
 
 ;;
 ;; Progress notification handler

@@ -1927,6 +1927,61 @@ Return the resulting `user-error' message string."
         (expect 'copilot-complete :to-have-been-called)
         (expect copilot--completion-initiated-p :to-be nil))))
 
+  (describe "copilot-complete"
+    :var (reply)
+    (before-each
+      (setq reply nil)
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc-notify)
+      (spy-on 'jsonrpc--async-request-1 :and-call-fake
+              (lambda (_conn _method _params &rest args)
+                (setq reply (plist-get args :success-fn))
+                (list 1 nil))))
+
+    (it "shows the reply when the buffer and point are unchanged"
+      (with-temp-buffer
+        (insert "foo")
+        (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot-indent-offset-warning-disable t))
+          (copilot-complete)
+          (funcall reply [(:insertText "foo()"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 3)))])
+          (expect (copilot-current-completion) :to-equal "()"))))
+
+    (it "drops a reply that arrives after point moved"
+      (with-temp-buffer
+        (insert "foo\nbar")
+        (goto-char 4)
+        (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot-indent-offset-warning-disable t))
+          (copilot-complete)
+          (goto-char (point-max))
+          (funcall reply [(:insertText "foo()"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 3)))])
+          (expect (copilot--overlay-visible) :not :to-be-truthy)
+          (copilot-accept-completion)
+          (expect (buffer-string) :to-equal "foo\nbar"))))
+
+    (it "drops a reply that arrives after copilot-mode was turned off"
+      (with-temp-buffer
+        (insert "foo")
+        (spy-on 'copilot--on-doc-focus)
+        (spy-on 'copilot--on-doc-close)
+        (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot-indent-offset-warning-disable t))
+          (copilot-mode 1)
+          (copilot-complete)
+          (copilot-mode -1)
+          (funcall reply [(:insertText "foo()"
+                           :range (:start (:line 0 :character 0)
+                                   :end (:line 0 :character 3)))])
+          (expect (copilot--overlay-visible) :not :to-be-truthy)))))
+
   ;;
   ;; Native installation helpers
   ;;

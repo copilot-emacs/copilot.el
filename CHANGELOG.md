@@ -31,6 +31,7 @@
 - Drop `InlineAgent` from the modes `copilot-chat-select-mode` offers when the server reports none, as the server only accepts `Ask` and `Agent` as a chat mode. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Autoload `copilot-chat-select-model`, `copilot-chat-compact`, `copilot-chat-list-mcp-tools` and the `copilot-chat-byok-*` commands, so they work (from `M-x`, the menu bar or `copilot-menu`) before anything else has loaded `copilot-chat`. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Send the language ids from `copilot-major-mode-alist` again (`javascript` for `js-mode`, `cpp` for `c++-mode`, `shellscript` for `sh-mode` and so on): the alist was looked up with the mode symbol instead of its name, so it never matched and customizing it did nothing. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Drop a completion that arrives after point has moved or `copilot-mode` was turned off, instead of drawing it at the new position, where accepting it inserted text meant for another line. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

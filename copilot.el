@@ -312,6 +312,8 @@ server is updated; a plain `setq' takes effect only on restart."
 (defvar-local copilot--keymap-overlay nil
   "Overlay used to surround point and make copilot-completion-keymap activate.")
 
+(defvar copilot-mode)
+
 (defvar copilot--connection nil
   "Copilot server jsonrpc connection instance.")
 
@@ -2198,10 +2200,17 @@ since it was opened, which has to be reopened under the new one."
   (setq copilot--completion-idx 0)
 
   (let ((called-interactively (called-interactively-p 'interactive))
-        (request-doc-version copilot--doc-version))
+        (request-doc-version copilot--doc-version)
+        (request-point (point))
+        (request-mode copilot-mode))
     (copilot--get-completion
      (lambda (response)
-       (when (= request-doc-version copilot--doc-version)
+       ;; A late reply is only good for the text and position it was
+       ;; asked for; once point moves or the mode goes off, nothing
+       ;; would place or clear its overlay correctly.
+       (when (and (= request-doc-version copilot--doc-version)
+                  (= request-point (point))
+                  (eq request-mode copilot-mode))
          (let ((items (copilot--normalize-completion-response response)))
            (setq copilot--completion-cache items)
            (if items

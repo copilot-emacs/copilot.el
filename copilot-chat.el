@@ -2131,15 +2131,53 @@ altogether when no workspace can be resolved."
                            :description "The URLs of the web pages to fetch."))
                :required ["urls"]))))
 
-(defun copilot-chat--register-tools ()
-  "Register client tools with the server for agent mode."
+(defun copilot-chat--register-tools (success-fn error-fn)
+  "Register client tools with the server for agent mode.
+Call SUCCESS-FN after registration succeeds and ERROR-FN if it fails."
   (copilot--async-request
    'conversation/registerTools
    (list :tools (copilot-chat--tool-definitions))
    :success-fn (lambda (_result)
-                 (copilot--log 'info "Agent tools registered"))
-   :error-fn (lambda (err)
-               (copilot--log 'error "Tool registration failed: %S" err))))
+                 (copilot--log 'info "Agent tools registered")
+                 (funcall success-fn))
+   :error-fn error-fn))
+
+(defun copilot-chat--create-request (message callback token restored)
+  "Send the conversation/create request for MESSAGE.
+CALLBACK receives the result, TOKEN tracks progress, and RESTORED contains
+any turns to replay before MESSAGE."
+  (let ((req-id
+         (copilot--async-request
+          'conversation/create
+          (append
+           (list :workDoneToken token
+                 :turns (copilot-chat--turns-param restored message)
+                 :capabilities (list :skills (vector "current-editor")
+                                     :allSkills t)
+                 :source "panel")
+           (copilot-chat--conversation-params))
+          :success-fn (lambda (result)
+                        (when-let* ((buf (get-buffer
+                                          copilot-chat--buffer-name)))
+                          (with-current-buffer buf
+                            (copilot-chat--consume-references)
+                            ;; The restored turns are now part of the
+                            ;; server-side conversation; replaying them
+                            ;; again would duplicate the context.  Only
+                            ;; clear the exact set this create sent: a
+                            ;; restore run in the meantime must not
+                            ;; have its freshly stashed turns dropped
+                            ;; by a stale response.
+                            (when (eq copilot-chat--restored-turns
+                                      restored)
+                              (setq copilot-chat--restored-turns nil))))
+                        (when (copilot-chat--agent-mode-p)
+                          (copilot-chat--register-tools))
+                        (funcall callback result))
+          :error-fn (lambda (err)
+                      (copilot-chat--handle-request-error err "create")))))
+    (with-current-buffer (get-buffer copilot-chat--buffer-name)
+      (setq copilot-chat--request-id req-id))))
 
 ;;
 ;; Protocol methods
@@ -2164,38 +2202,27 @@ of MESSAGE, so the new conversation picks up the saved context."
             copilot-chat--reply-chunks nil)
       (setq restored copilot-chat--restored-turns)
       (push (cons token (current-buffer)) copilot-chat--active-buffers))
-    (let ((req-id
-           (copilot--async-request
-            'conversation/create
-            (append
-             (list :workDoneToken token
-                   :turns (copilot-chat--turns-param restored message)
-                   :capabilities (list :skills (vector "current-editor")
-                                       :allSkills t)
-                   :source "panel")
-             (copilot-chat--conversation-params))
-            :success-fn (lambda (result)
-                          (when-let* ((buf (get-buffer
-                                            copilot-chat--buffer-name)))
-                            (with-current-buffer buf
-                              (copilot-chat--consume-references)
-                              ;; The restored turns are now part of the
-                              ;; server-side conversation; replaying them
-                              ;; again would duplicate the context.  Only
-                              ;; clear the exact set this create sent: a
-                              ;; restore run in the meantime must not
-                              ;; have its freshly stashed turns dropped
-                              ;; by a stale response.
-                              (when (eq copilot-chat--restored-turns
-                                        restored)
-                                (setq copilot-chat--restored-turns nil))))
-                          (when (copilot-chat--agent-mode-p)
-                            (copilot-chat--register-tools))
-                          (funcall callback result))
-            :error-fn (lambda (err)
-                        (copilot-chat--handle-request-error err "create")))))
-      (with-current-buffer (get-buffer copilot-chat--buffer-name)
-        (setq copilot-chat--request-id req-id)))))
+    (let ((buf (get-buffer copilot-chat--buffer-name)))
+      (if (copilot-chat--agent-mode-p)
+          (let ((registration-completed nil))
+            (let ((req-id
+                   (copilot-chat--register-tools
+                    (lambda ()
+                      (setq registration-completed t)
+                      (copilot-chat--create-request
+                       message callback token restored))
+                    (lambda (err)
+                      (setq registration-completed t)
+                      (copilot-chat--handle-request-error
+                       err "tool registration")
+                      (copilot-chat--create-request
+                       message callback token restored)))))
+              ;; A mocked or unusually fast response may complete
+              ;; registration before the request id is returned.
+              (unless registration-completed
+                (with-current-buffer buf
+                  (setq copilot-chat--request-id req-id)))))
+        (copilot-chat--create-request message callback token restored)))))
 
 (defun copilot-chat--send-turn (message)
   "Send a follow-up MESSAGE in the current conversation."

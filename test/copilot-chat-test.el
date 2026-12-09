@@ -3272,8 +3272,11 @@
               (spy-on 'copilot--connection-alivep :and-return-value t)
               (spy-on 'jsonrpc--async-request-1
                       :and-call-fake
-                      (lambda (_conn _method params &rest _args)
-                        (setq captured-params params)
+                      (lambda (_conn method params &rest args)
+                        (when (eq method 'conversation/create)
+                          (setq captured-params params))
+                        (when (eq method 'conversation/registerTools)
+                          (funcall (plist-get args :success-fn) nil))
                         (cons nil nil)))
               (copilot-chat--create "hello" #'ignore)
               (expect (plist-get captured-params :chatMode) :to-equal "Agent")
@@ -3300,8 +3303,11 @@
                       :not :to-be-truthy))
           (kill-buffer buf))))
 
-    (it "registers tools after successful create"
+    (it "registers tools before creating the first conversation"
       (let ((copilot-chat-use-agent-mode t)
+            (methods nil)
+            (registration-success nil)
+            (create-success nil)
             (callback-called nil)
             (buf (get-buffer-create copilot-chat--buffer-name)))
         (unwind-protect
@@ -3309,21 +3315,54 @@
               (with-current-buffer buf
                 (copilot-chat-mode))
               (spy-on 'copilot--connection-alivep :and-return-value t)
-              (spy-on 'copilot-chat--register-tools)
-              ;; Capture the success-fn and call it
               (spy-on 'jsonrpc--async-request-1
                       :and-call-fake
-                      (lambda (_conn _method _params &rest args)
-                        (let ((success-fn (plist-get args :success-fn)))
-                          (when success-fn
-                            (funcall success-fn
-                                     (list :conversationId "test"
-                                           :turnId "turn-1"))))
+                      (lambda (_conn method _params &rest args)
+                        (push method methods)
+                        (pcase method
+                          ('conversation/registerTools
+                           (setq registration-success
+                                 (plist-get args :success-fn)))
+                          ('conversation/create
+                           (setq create-success (plist-get args :success-fn)))
+                          (_ nil))
                         (cons nil nil)))
               (copilot-chat--create "hello"
                                     (lambda (_r) (setq callback-called t)))
-              (expect 'copilot-chat--register-tools :to-have-been-called)
+              (expect methods :to-equal '(conversation/registerTools))
+              (expect callback-called :not :to-be-truthy)
+              (funcall registration-success nil)
+              (expect methods :to-equal
+                      '(conversation/create conversation/registerTools))
+              (funcall create-success
+                       (list :conversationId "test" :turnId "turn-1"))
               (expect callback-called :to-be-truthy))
+          (kill-buffer buf)))))
+
+    (it "does not create a conversation when tool registration fails"
+      (let ((copilot-chat-use-agent-mode t)
+            (methods nil)
+            (registration-error nil)
+            (buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'copilot-chat--handle-request-error)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn method _params &rest args)
+                        (push method methods)
+                        (when (eq method 'conversation/registerTools)
+                          (setq registration-error
+                                (plist-get args :error-fn)))
+                        (cons nil nil)))
+              (copilot-chat--create "hello" #'ignore)
+              (funcall registration-error "registration failed")
+              (expect methods :to-equal '(conversation/registerTools))
+              (expect 'copilot-chat--handle-request-error
+                      :to-have-been-called))
           (kill-buffer buf)))))
 
   ;;
@@ -3447,7 +3486,11 @@
             (progn
               (with-current-buffer buf (copilot-chat-mode))
               (spy-on 'copilot--connection-alivep :and-return-value t)
-              (spy-on 'copilot-chat--register-tools)
+              (spy-on 'copilot-chat--register-tools
+                      :and-call-fake
+                      (lambda (success-fn _error-fn)
+                        (funcall success-fn)
+                        1))
               (spy-on 'jsonrpc--async-request-1
                       :and-call-fake
                       (lambda (_conn _method params &rest _args)
@@ -3472,7 +3515,11 @@
             (progn
               (with-current-buffer buf (copilot-chat-mode))
               (spy-on 'copilot--connection-alivep :and-return-value t)
-              (spy-on 'copilot-chat--register-tools)
+              (spy-on 'copilot-chat--register-tools
+                      :and-call-fake
+                      (lambda (success-fn _error-fn)
+                        (funcall success-fn)
+                        1))
               (spy-on 'jsonrpc--async-request-1
                       :and-call-fake
                       (lambda (_conn _method params &rest _args)
@@ -3520,7 +3567,11 @@
             (progn
               (with-current-buffer buf (copilot-chat-mode))
               (spy-on 'copilot--connection-alivep :and-return-value t)
-              (spy-on 'copilot-chat--register-tools)
+              (spy-on 'copilot-chat--register-tools
+                      :and-call-fake
+                      (lambda (success-fn _error-fn)
+                        (funcall success-fn)
+                        1))
               (spy-on 'jsonrpc--async-request-1
                       :and-call-fake
                       (lambda (_conn _method _params &rest args)

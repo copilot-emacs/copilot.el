@@ -1969,6 +1969,44 @@ Return the resulting `user-error' message string."
       (spy-on 'copilot--install-dir-version :and-return-value nil)
       (expect (copilot-installed-version) :to-be nil)))
 
+  (describe "copilot-diagnose"
+    :var (request-uri)
+    (before-each
+      (setq request-uri nil)
+      (spy-on 'copilot--shutdown-server)
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc-notify)
+      (spy-on 'jsonrpc--async-request-1 :and-call-fake
+              (lambda (_conn _method params &rest _)
+                (setq request-uri (plist-get (plist-get params :textDocument)
+                                             :uri))
+                (list 1))))
+
+    (it "tests with the current buffer, opening it even if not displayed"
+      (let ((buf (generate-new-buffer "diagnose-test")))
+        (unwind-protect
+            (with-current-buffer buf
+              (let ((copilot--opened-buffers nil)
+                    (copilot--connection t))
+                (copilot-diagnose)
+                (expect copilot-mode :to-be-truthy)
+                (expect copilot--opened-buffers :to-equal (list buf))
+                (expect request-uri :to-equal (copilot--get-uri))
+                (copilot-mode -1)))
+          (kill-buffer buf))))
+
+    (it "leaves copilot-mode off in Copilot's own buffers"
+      (let ((buf (get-buffer-create "*copilot-chat*")))
+        (unwind-protect
+            (with-current-buffer buf
+              (let ((copilot--opened-buffers nil)
+                    (copilot--connection t))
+                (copilot-diagnose)
+                (expect copilot-mode :not :to-be-truthy)
+                (expect (memq buf copilot--opened-buffers) :not :to-be-truthy)
+                (expect request-uri :not :to-equal (copilot--get-uri))))
+          (kill-buffer buf)))))
+
   (describe "copilot--path-to-uri"
     (it "creates a file URI for unix paths"
       (expect (copilot--path-to-uri "/home/user/project")

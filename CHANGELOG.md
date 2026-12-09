@@ -10,6 +10,7 @@
 - Restart the language server when it has exited with status 0, which was taken for a server still running, so every later request failed with "Process copilot server not running". ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Close and reopen a buffer in the language server when its major mode changes (as `revert-buffer` also does unless it preserves modes), instead of leaving the server with the old text and language while the buffer's changes went unreported, and remove a completion shown at that moment rather than stranding it on screen. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Reopen a buffer in the language server under its new URI after `write-file`, the first save of a buffer that visited no file, `set-visited-file-name` or `rename-buffer`, instead of sending changes and completion requests for a URI the server had never opened while the old document stayed open there. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Stop `copilot-diagnose` (`d` in `copilot-menu`) from turning `copilot-mode` on in a buffer `global-copilot-mode` leaves alone, such as the chat buffer, whose every streamed chunk then went to the server as a change; it sends its test request for an empty internal buffer there instead. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

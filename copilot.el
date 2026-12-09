@@ -1055,26 +1055,32 @@ firewall, see the README \"Network proxy\" section (configure \
 (defun copilot-diagnose ()
   "Restart the Copilot server and send a test completion request.
 Shuts down any running server, starts a fresh one, and fires a
-`textDocument/inlineCompletion' request for the current buffer.
+`textDocument/inlineCompletion' request for the current buffer, or for
+an empty internal buffer where `global-copilot-mode' wouldn't turn
+`copilot-mode' on (Copilot's own buffers, such as the chat, and
+read-only buffers).
 The result is logged to *Messages*: look for \"Copilot: Copilot OK.\"
 on success, or an error/timeout message on failure."
   (interactive)
   (copilot--shutdown-server)
-  ;; We are going to send a test request for the current buffer so we have to activate the mode
-  ;; if it is not already activated.
-  ;; If it the mode is already active, we have to make sure the current buffer is loaded in the
-  ;; server.
-  (if copilot-mode
-      (copilot--on-doc-focus (selected-window))
-    (copilot-mode))
-  (copilot--async-request 'textDocument/inlineCompletion
-                          (list :textDocument (list :uri (copilot--get-uri))
-                                :position '(:line 0 :character 0)
-                                :context '(:triggerKind 1))
-                          :success-fn (lambda (_)
-                                        (copilot--log 'info "Copilot OK."))
-                          :timeout-fn (lambda ()
-                                        (copilot--log 'warning "Copilot server timeout."))))
+  ;; The test request is for a document open in the server, and only
+  ;; `copilot-mode' keeps the server in sync with a buffer once it is
+  ;; open.  So turn it on as `global-copilot-mode' would, and where that
+  ;; leaves the buffer alone, test with an internal one that never changes.
+  (unless copilot-mode
+    (copilot-turn-on-unless-buffer-read-only))
+  (with-current-buffer (if copilot-mode
+                           (current-buffer)
+                         (get-buffer-create " *copilot-diagnose*"))
+    (copilot--ensure-doc-open)
+    (copilot--async-request 'textDocument/inlineCompletion
+                            (list :textDocument (list :uri (copilot--get-uri))
+                                  :position '(:line 0 :character 0)
+                                  :context '(:triggerKind 1))
+                            :success-fn (lambda (_)
+                                          (copilot--log 'info "Copilot OK."))
+                            :timeout-fn (lambda ()
+                                          (copilot--log 'warning "Copilot server timeout.")))))
 
 ;;
 ;; completion model selection

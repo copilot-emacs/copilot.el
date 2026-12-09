@@ -24,6 +24,24 @@ for text shown after it."
           (sort (copy-sequence copilot-nes--overlays)
                 (lambda (a b) (< (overlay-start a) (overlay-start b))))))
 
+(defun copilot-nes-test--ten-lines ()
+  "Insert ten lines, \"line0\" to \"line9\", so LSP line N reads \"lineN\"."
+  (setq-local copilot--line-bias 1)
+  (dotimes (i 10) (insert (format "line%d\n" i))))
+
+(defun copilot-nes-test--narrow-from-line (line)
+  "Narrow the buffer to the text from LSP line LINE on, with point at its start."
+  (goto-char (point-min))
+  (forward-line line)
+  (narrow-to-region (point) (point-max)))
+
+(defun copilot-nes-test--line-edit (line text)
+  "Return a NES edit replacing the first five characters of LSP line LINE by TEXT."
+  (list :text text
+        :range (list :start (list :line line :character 0)
+                     :end (list :line line :character 5))
+        :command nil))
+
 (describe "copilot-nes"
   (describe "loading"
     (it "provides the copilot-nes feature"
@@ -919,6 +937,89 @@ for text shown after it."
           ;; No command means no executeCommand
           (expect 'jsonrpc-notify :not :to-have-been-called)
           (expect 'jsonrpc--async-request-1 :not :to-have-been-called)))))
+
+  ;;
+  ;; Narrowing
+  ;;
+
+  (describe "narrowed buffers"
+    (before-each
+      (spy-on 'copilot--notify))
+
+    (it "converts a range counting lines from the start of the buffer"
+      (with-temp-buffer
+        (copilot-nes-test--ten-lines)
+        (copilot-nes-test--narrow-from-line 4)
+        (let ((region (copilot-nes--range-to-region
+                       (plist-get (copilot-nes-test--line-edit 6 "") :range))))
+          (expect (buffer-substring-no-properties (car region) (cdr region))
+                  :to-equal "line6"))))
+
+    (it "requests at the position counted from the start of the buffer"
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc--async-request-1 :and-return-value '(1))
+      (with-temp-buffer
+        (copilot-nes-test--ten-lines)
+        (copilot-nes-test--narrow-from-line 4)
+        (forward-line 2)
+        (copilot-nes--request)
+        (expect (plist-get (nth 2 (spy-calls-args-for 'jsonrpc--async-request-1 0))
+                           :position)
+                :to-equal '(:line 6 :character 0))))
+
+    (it "applies an edit to the line it names"
+      (with-temp-buffer
+        (copilot-nes-test--ten-lines)
+        (copilot-nes-test--narrow-from-line 4)
+        (forward-line 2)
+        (copilot-nes--display (copilot-nes-test--line-edit 6 "LINE6"))
+        (copilot-nes-accept)
+        (widen)
+        (expect (buffer-substring-no-properties (point-min) (point-max))
+                :to-equal "line0\nline1\nline2\nline3\nline4\nline5\nLINE6\nline7\nline8\nline9\n")))
+
+    (it "applies a suggestion shown before narrowing to the line it names"
+      (with-temp-buffer
+        (copilot-nes-test--ten-lines)
+        (goto-char (point-min))
+        (copilot-nes--display (copilot-nes-test--line-edit 3 "LINE3"))
+        (copilot-nes-test--narrow-from-line 2)
+        (forward-line 1)
+        (copilot-nes-accept)
+        (widen)
+        (expect (buffer-substring-no-properties (point-min) (point-max))
+                :to-equal "line0\nline1\nline2\nLINE3\nline4\nline5\nline6\nline7\nline8\nline9\n")))
+
+    (it "ignores a suggestion outside the accessible region"
+      (with-temp-buffer
+        (copilot-nes-test--ten-lines)
+        (copilot-nes-test--narrow-from-line 4)
+        (copilot-nes--display (copilot-nes-test--line-edit 1 "LINE1"))
+        ;; It would be invisible, yet hold on to TAB.
+        (expect copilot-nes--edit :to-be nil)
+        (expect copilot-nes--overlays :to-be nil)))
+
+    (it "drops rather than applies a suggestion narrowing has since hidden"
+      (with-temp-buffer
+        (copilot-nes-test--ten-lines)
+        (goto-char (point-min))
+        (copilot-nes--display (copilot-nes-test--line-edit 1 "LINE1"))
+        (copilot-nes-test--narrow-from-line 4)
+        (copilot-nes-accept)
+        (expect copilot-nes--edit :to-be nil)
+        (widen)
+        (expect (buffer-substring-no-properties (point-min) (point-max))
+                :to-equal "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\n")))
+
+    (it "measures the distance to the edit from the start of the buffer"
+      (with-temp-buffer
+        (setq-local copilot--line-bias 1)
+        (dotimes (i 60) (insert (format "line%d\n" i)))
+        (copilot-nes-test--narrow-from-line 45)
+        (forward-line 5)
+        (setq copilot-nes--edit (copilot-nes-test--line-edit 48 "LINE48"))
+        (let ((copilot-nes-auto-dismiss-distance 40))
+          (expect (copilot-nes--too-far-p) :not :to-be-truthy)))))
 
   ;;
   ;; Mode coexistence

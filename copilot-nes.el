@@ -153,7 +153,8 @@ everything else shown there."
                           'face 'error)))))
 
 (defun copilot-nes--range-to-region (range)
-  "Convert an LSP RANGE plist to a (BEG . END) cons in buffer positions."
+  "Convert an LSP RANGE plist to a (BEG . END) cons in buffer positions.
+LSP lines count from the start of the buffer, narrowed or not."
   (let* ((start (plist-get range :start))
          (end (plist-get range :end))
          (sline (plist-get start :line))
@@ -162,14 +163,16 @@ everything else shown there."
          (echar (plist-get end :character))
          beg epos)
     (save-excursion
-      (goto-char (point-min))
-      (forward-line (+ sline (1- copilot--line-bias)))
-      (copilot--goto-utf16-offset schar)
-      (setq beg (point))
-      (goto-char (point-min))
-      (forward-line (+ eline (1- copilot--line-bias)))
-      (copilot--goto-utf16-offset echar)
-      (setq epos (point)))
+      (save-restriction
+        (widen)
+        (goto-char (point-min))
+        (forward-line (+ sline (1- copilot--line-bias)))
+        (copilot--goto-utf16-offset schar)
+        (setq beg (point))
+        (goto-char (point-min))
+        (forward-line (+ eline (1- copilot--line-bias)))
+        (copilot--goto-utf16-offset echar)
+        (setq epos (point))))
     (cons beg epos)))
 
 ;;
@@ -278,16 +281,18 @@ text at either end trimmed off."
   "Display EDIT as overlays in the buffer.
 Only the parts that actually change are highlighted (see
 `copilot-nes--hunks'); accepting the suggestion still applies EDIT as a
-whole.  An EDIT that changes nothing is dropped rather than left
+whole.  An EDIT that changes nothing, or that lies outside the
+accessible portion of a narrowed buffer, is dropped rather than left
 pending, invisible."
   (copilot-nes--clear)
   (when-let* ((hunks (copilot--dbind (text range) edit
                        (let* ((region (copilot-nes--range-to-region range))
                               (beg (car region)))
-                         (copilot-nes--hunks
-                          beg
-                          (buffer-substring-no-properties beg (cdr region))
-                          (or text ""))))))
+                         (when (<= (point-min) beg (cdr region) (point-max))
+                           (copilot-nes--hunks
+                            beg
+                            (buffer-substring-no-properties beg (cdr region))
+                            (or text "")))))))
     (setq copilot-nes--edit edit)
     (pcase-dolist (`(,hunk-beg ,hunk-end ,hunk-text) hunks)
       (copilot-nes--display-hunk hunk-beg hunk-end hunk-text))
@@ -345,7 +350,9 @@ meaningless once the text has changed."
   (when (copilot--connection-alivep)
     (let ((uri (copilot--get-uri))
           (version copilot--doc-version)
-          (pos (copilot--lsp-pos)))
+          (pos (save-restriction
+                 (widen)
+                 (copilot--lsp-pos))))
       (setq copilot-nes--request-id
             (copilot--async-request
              'textDocument/copilotInlineEdit
@@ -382,10 +389,17 @@ invocation (or when already at the edit), apply the edit."
            (end (cdr region))
            (text (plist-get copilot-nes--edit :text))
            (command (plist-get copilot-nes--edit :command))
-           (near-edit (<= (abs (- (line-number-at-pos) (line-number-at-pos beg))) 1)))
-      (if (not near-edit)
-          ;; Jump to the edit location so the user can see what they're accepting
-          (goto-char beg)
+           (near-edit (<= (abs (- (line-number-at-pos nil t)
+                                  (line-number-at-pos beg t)))
+                          1)))
+      (cond
+       ;; Narrowing has hidden the edit since it was shown.
+       ((not (<= (point-min) beg end (point-max)))
+        (copilot-nes--clear))
+       ((not near-edit)
+        ;; Jump to the edit location so the user can see what they're accepting
+        (goto-char beg))
+       (t
         ;; Clear the overlays before touching the buffer so the suggestion's
         ;; ghost text can't linger over the applied edit until the next
         ;; command (notably under evil-mode).  The edit details are already
@@ -398,7 +412,7 @@ invocation (or when already at the edit), apply the edit."
         ;; Telemetry: execute the command associated with the edit.  It
         ;; must be a request, the server drops it as a notification.
         (when command
-          (copilot--async-request 'workspace/executeCommand command))))))
+          (copilot--async-request 'workspace/executeCommand command)))))))
 
 ;;
 ;; Dismiss
@@ -450,7 +464,7 @@ cursor movement, which does not modify the buffer."
   (when copilot-nes--edit
     (let ((edit-line (copilot-nes--edit-start-line)))
       (and edit-line
-           (> (abs (- (line-number-at-pos) edit-line))
+           (> (abs (- (line-number-at-pos nil t) edit-line))
               copilot-nes-auto-dismiss-distance)))))
 
 (defun copilot-nes--schedule-request ()

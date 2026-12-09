@@ -1614,13 +1614,26 @@ truncated to `copilot-chat--terminal-max-output'."
     (copilot-chat--insert-tool-status "create_file"
                                       (format "Creating: %s" file-path))
     (condition-case err
-        (progn
+        (cond
+         ;; A relative path would resolve against whatever directory the
+         ;; request happens to be handled in.
+         ((not (file-name-absolute-p file-path))
+          (copilot-chat--tool-result
+           "error" (format "%s is not an absolute path." file-path)))
+         ;; The user approved creating a file, not replacing one (and any
+         ;; buffer visiting it would be left out of sync).
+         ((file-exists-p file-path)
+          (copilot-chat--tool-result
+           "error"
+           (format "File %s already exists. Use the insert_edit_into_file \
+tool to edit it." file-path)))
+         (t
           (let ((dir (file-name-directory file-path)))
             (when dir (make-directory dir t)))
           (with-temp-file file-path
             (insert content))
           (copilot-chat--tool-result "success"
-                                    (format "File %s created." file-path)))
+                                    (format "File %s created." file-path))))
       (error
        (copilot-chat--tool-result "error" (error-message-string err))))))
 

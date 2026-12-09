@@ -617,7 +617,46 @@ Return the resulting `user-error' message string."
             (set-window-buffer (selected-window) (current-buffer))
             (copilot-mode 1))
           (expect 'copilot--ensure-doc-open :to-have-been-called)
-          (copilot-mode -1)))))
+          (copilot-mode -1))))
+
+    (it "reopens the buffer as a new document when the major mode changes"
+      (with-temp-buffer
+        (let ((copilot--opened-buffers nil)
+              (copilot--workspace-folders nil)
+              (copilot--connection t))
+          (spy-on 'copilot--connection-alivep :and-return-value t)
+          (spy-on 'jsonrpc-notify)
+          (save-window-excursion
+            (set-window-buffer (selected-window) (current-buffer))
+            (emacs-lisp-mode)
+            (copilot-mode 1)
+            (insert "(+ 1 2)")
+            ;; What a mode hook or `global-copilot-mode' does afterwards.
+            (let ((text-mode-hook (list #'copilot-mode)))
+              (text-mode)))
+          (let ((calls (spy-calls-all-args 'jsonrpc-notify)))
+            (expect (mapcar #'cadr calls)
+                    :to-equal '(textDocument/didOpen textDocument/didClose
+                                textDocument/didOpen))
+            (expect (plist-get (plist-get (nth 2 (nth 2 calls)) :textDocument)
+                               :languageId)
+                    :to-equal (copilot--get-language-id))
+            (expect (plist-get (plist-get (nth 2 (nth 2 calls)) :textDocument)
+                               :text)
+                    :to-equal "(+ 1 2)"))
+          (expect copilot--track-changes-id :to-be-truthy)
+          (copilot-mode -1))))
+
+    (it "removes a shown completion when the major mode changes"
+      (with-temp-buffer
+        (spy-on 'copilot--on-doc-focus)
+        (spy-on 'copilot--on-doc-close)
+        (insert "foo")
+        (copilot-mode 1)
+        (copilot--display-overlay-completion "bar" nil "bar" (point) (point))
+        (expect (copilot--overlay-visible) :to-be-truthy)
+        (fundamental-mode)
+        (expect (overlays-in (point-min) (point-max)) :to-be nil))))
 
   (describe "copilot--start-server"
     (it "refuses to start another server while connecting"

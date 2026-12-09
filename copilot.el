@@ -2356,6 +2356,15 @@ Use this for custom bindings in `copilot-mode'.")
     ["Uninstall Server" copilot-uninstall-server]
     ["Diagnose" copilot-diagnose]))
 
+(defun copilot--on-change-major-mode ()
+  "Turn `copilot-mode' off before the major mode changes.
+`kill-all-local-variables' would otherwise wipe the buffer's tracker,
+document version and overlay behind the server's back, leaving the
+buffer open there with its old language and the overlay stranded.  The
+new mode's hooks (or `global-copilot-mode') can then turn it on again
+and reopen the buffer as a new document."
+  (copilot-mode -1))
+
 (defun copilot--mode-setup ()
   "Set up copilot mode."
   (add-hook 'pre-command-hook #'copilot--pre-command nil 'local)
@@ -2365,6 +2374,7 @@ Use this for custom bindings in `copilot-mode'.")
   (add-hook 'window-selection-change-functions #'copilot--on-doc-focus nil 'local)
   (add-hook 'window-buffer-change-functions #'copilot--on-doc-focus nil 'local)
   (add-hook 'kill-buffer-hook #'copilot--on-doc-close nil 'local)
+  (add-hook 'change-major-mode-hook #'copilot--on-change-major-mode nil 'local)
   (unless copilot--track-changes-id
     (setq copilot--track-changes-id
           (track-changes-register #'copilot--track-changes-signal)))
@@ -2383,6 +2393,7 @@ Use this for custom bindings in `copilot-mode'.")
   (remove-hook 'window-selection-change-functions #'copilot--on-doc-focus 'local)
   (remove-hook 'window-buffer-change-functions #'copilot--on-doc-focus 'local)
   (remove-hook 'kill-buffer-hook #'copilot--on-doc-close 'local)
+  (remove-hook 'change-major-mode-hook #'copilot--on-change-major-mode 'local)
   (when copilot--track-changes-id
     (track-changes-unregister copilot--track-changes-id)
     (setq copilot--track-changes-id nil))

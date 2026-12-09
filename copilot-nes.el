@@ -351,11 +351,10 @@ invocation (or when already at the edit), apply the edit."
         (delete-region beg end)
         (goto-char beg)
         (insert (or text ""))
-        ;; Telemetry: execute the command associated with the edit
+        ;; Telemetry: execute the command associated with the edit.  It
+        ;; must be a request, the server drops it as a notification.
         (when command
-          (copilot--notify 'workspace/executeCommand
-                           (list :command (plist-get command :command)
-                                 :arguments (plist-get command :arguments))))))))
+          (copilot--async-request 'workspace/executeCommand command))))))
 
 ;;
 ;; Dismiss

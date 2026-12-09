@@ -734,7 +734,7 @@ for text shown after it."
   ;;
 
   (describe "copilot-nes-accept telemetry"
-    (it "sends workspace/executeCommand when command is present"
+    (it "sends workspace/executeCommand as a request when command is present"
       (with-temp-buffer
         (setq-local copilot--line-bias 1)
         (insert "hello world\n")
@@ -747,10 +747,16 @@ for text shown after it."
                (copilot--connection t))
           (spy-on 'copilot--connection-alivep :and-return-value t)
           (spy-on 'jsonrpc-notify)
+          (spy-on 'jsonrpc--async-request-1 :and-return-value '(1))
           (copilot-nes--display edit)
           (copilot-nes-accept)
-          ;; Should have called jsonrpc-notify for both didShowInlineEdit and executeCommand
-          (expect 'jsonrpc-notify :to-have-been-called-times 2))))
+          ;; The server handles executeCommand only as a request and drops
+          ;; it sent as a notification, leaving the acceptance unrecorded.
+          (expect (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify))
+                  :to-equal '(textDocument/didShowInlineEdit))
+          (let ((args (spy-calls-args-for 'jsonrpc--async-request-1 0)))
+            (expect (nth 1 args) :to-be 'workspace/executeCommand)
+            (expect (nth 2 args) :to-equal cmd)))))
 
     (it "does not send workspace/executeCommand when command is absent"
       (with-temp-buffer
@@ -764,9 +770,11 @@ for text shown after it."
           (spy-on 'copilot--notify)
           (copilot-nes--display edit)
           (spy-on 'jsonrpc-notify)
+          (spy-on 'jsonrpc--async-request-1)
           (copilot-nes-accept)
-          ;; No command means no executeCommand notification
-          (expect 'jsonrpc-notify :not :to-have-been-called)))))
+          ;; No command means no executeCommand
+          (expect 'jsonrpc-notify :not :to-have-been-called)
+          (expect 'jsonrpc--async-request-1 :not :to-have-been-called)))))
 
   ;;
   ;; Mode coexistence

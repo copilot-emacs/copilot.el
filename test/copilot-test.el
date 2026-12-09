@@ -618,6 +618,60 @@ Return the resulting `user-error' message string."
         (expect (copilot--start-server) :to-throw 'error)
         (expect attempts :to-equal 1))))
 
+  (describe "server restart after a crash"
+    :var (alive)
+    (before-each
+      (setq alive nil)
+      (spy-on 'copilot--connection-alivep :and-call-fake (lambda () alive))
+      (spy-on 'copilot-server-executable
+              :and-return-value (expand-file-name invocation-name
+                                                  invocation-directory))
+      (spy-on 'copilot-installed-version)
+      (spy-on 'copilot--make-connection :and-call-fake
+              (lambda () (setq alive t) 'new-conn))
+      (spy-on 'jsonrpc-request)
+      (spy-on 'jsonrpc-notify))
+
+    (it "re-opens a buffer the dead server had open"
+      (with-temp-buffer
+        (let ((copilot--connection 'dead-conn)
+              (copilot--opened-buffers (list (current-buffer)))
+              (copilot--workspace-folders nil))
+          (copilot--ensure-doc-open)
+          (expect 'copilot--make-connection :to-have-been-called)
+          (expect (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify))
+                  :to-contain 'textDocument/didOpen)
+          (expect copilot--opened-buffers :to-equal (list (current-buffer))))))
+
+    (it "sends no didChange for it to the new server"
+      (with-temp-buffer
+        (let ((copilot--connection 'dead-conn)
+              (copilot--opened-buffers (list (current-buffer)))
+              (tracker (track-changes-register #'ignore)))
+          (insert "x")
+          (copilot--track-changes-signal tracker)
+          (expect (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify))
+                  :not :to-contain 'textDocument/didChange))))
+
+    (it "re-opens it on focus instead of focusing a document the server lacks"
+      (with-temp-buffer
+        (let ((copilot--connection 'dead-conn)
+              (copilot--opened-buffers (list (current-buffer)))
+              (copilot--workspace-folders nil)
+              (copilot-mode t))
+          (copilot--on-doc-focus (selected-window))
+          (expect (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify))
+                  :to-equal '(initialized workspace/didChangeConfiguration
+                              textDocument/didOpen)))))
+
+    (it "drops the progress the dead server was reporting"
+      (let ((copilot--connection 'dead-conn)
+            (copilot--progress-sessions (make-hash-table :test 'equal)))
+        (puthash "tok" '(:title "Indexing" :percentage 42)
+                 copilot--progress-sessions)
+        (copilot--start-server)
+        (expect (copilot--progress-lighter) :to-be nil))))
+
   (describe "copilot--track-changes-signal"
     (it "sends no didChange for a buffer the server hasn't opened"
       (with-temp-buffer
@@ -1634,6 +1688,17 @@ Return the resulting `user-error' message string."
         (expect copilot--opened-buffers :to-be nil)
         (expect copilot--workspace-folders :to-be nil)
         (expect copilot--status :to-be nil)))
+
+    (it "drops the progress of the server it shuts down"
+      (let ((copilot--connection (make-symbol "fake-conn"))
+            (copilot--progress-sessions (make-hash-table :test 'equal)))
+        (puthash "tok" '(:title "Indexing" :percentage 42)
+                 copilot--progress-sessions)
+        (spy-on 'jsonrpc-request)
+        (spy-on 'jsonrpc-notify)
+        (spy-on 'jsonrpc-shutdown)
+        (copilot--shutdown-server)
+        (expect (copilot--progress-lighter) :to-be nil)))
 
     (it "skips jsonrpc-shutdown at exit to avoid hanging Emacs"
       (let* ((conn (make-symbol "fake-conn"))

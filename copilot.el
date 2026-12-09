@@ -844,6 +844,7 @@ reaped by Emacs anyway, so the `exit' notification is enough."
     (setq copilot--connection nil)
     (setq copilot--opened-buffers nil)
     (setq copilot--workspace-folders nil)
+    (clrhash copilot--progress-sessions)
     (setq copilot--status nil)
     (setq copilot--reported-status nil)
     (setq copilot--quota nil)))
@@ -961,7 +962,11 @@ You can change the installed version with `M-x copilot-reinstall-server` or remo
               copilot-lsp-server-version installed-version)))
     (setq copilot--connection (let ((copilot--connecting t))
                                 (copilot--make-connection)))
+    ;; This may be a restart after the previous server died: the new one
+    ;; has no documents open and no progress running.
+    (setq copilot--opened-buffers nil)
     (setq copilot--workspace-folders nil)
+    (clrhash copilot--progress-sessions)
     (copilot--log 'info "Copilot server started.")
     (let* ((root (copilot--workspace-root))
            (root-uri (when root (copilot--path-to-uri root)))
@@ -2065,6 +2070,10 @@ Uppercase CHAR disables `case-fold-search', mirroring `zap-to-char'."
   "Ensure the current buffer has been opened with the Copilot server.
 Sends workspace folder and `textDocument/didOpen' notifications if
 the buffer has not been registered yet.  Safe to call multiple times."
+  ;; Restart a dead server first, so the checks below look at what the
+  ;; new server has open rather than at what the dead one had.
+  (unless (copilot--connection-alivep)
+    (copilot--start-server))
   (when-let* ((root (copilot--workspace-root))
               (root-uri (copilot--path-to-uri root)))
     (unless (member root-uri copilot--workspace-folders)
@@ -2083,6 +2092,13 @@ the buffer has not been registered yet.  Safe to call multiple times."
                                                :version copilot--doc-version
                                                :text (copilot--get-source))))))
 
+(defun copilot--doc-opened-p ()
+  "Return non-nil if the current buffer is open in the running server.
+A buffer opened in a server that has since died is not: the server that
+replaces it has never seen the buffer."
+  (and (copilot--connection-alivep)
+       (seq-contains-p copilot--opened-buffers (current-buffer))))
+
 (defun copilot--on-doc-focus (window)
   "Notify that the document WINDOW has been focussed or opened."
   ;; When switching windows, this function is called twice, once for the
@@ -2090,7 +2106,7 @@ the buffer has not been registered yet.  Safe to call multiple times."
   ;; send a notification for the window gaining focus and only if the buffer has
   ;; copilot-mode enabled.
   (when (and copilot-mode (eq window (selected-window)))
-    (if (seq-contains-p copilot--opened-buffers (current-buffer))
+    (if (copilot--doc-opened-p)
         (copilot--notify 'textDocument/didFocus
                          (list :textDocument (list :uri (copilot--get-uri))))
       (copilot--ensure-doc-open))))
@@ -2164,9 +2180,10 @@ Fetch the changes and notify the language server."
          id
          (lambda (beg end before)
            (cl-incf copilot--doc-version)
-           ;; A buffer the server hasn't opened yet gets its whole text in
-           ;; the `didOpen', so there is nothing to send.
-           (when (seq-contains-p copilot--opened-buffers (current-buffer))
+           ;; A buffer the server hasn't opened yet (or a dead server had
+           ;; open) gets its whole text in the `didOpen', so there is
+           ;; nothing to send.
+           (when (copilot--doc-opened-p)
              (let ((change
                     (if (eq before 'error)
                         ;; `track-changes' lost sync (after an edit through

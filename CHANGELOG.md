@@ -8,6 +8,7 @@
 - Stop `global-copilot-mode` from starting the server over and over until Emacs fails with "Lisp nesting exceeds `max-lisp-eval-depth`": it enabled `copilot-mode` in the `*copilot stderr*` buffer jsonrpc sets up while connecting, and opening that buffer in the not yet connected server started another one; Copilot's own `*copilot...` buffers are now skipped, and `copilot-mode` opens a buffer in the server only once it is shown in the selected window. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Open buffers again in a language server restarted after a crash, instead of sending it changes and completion requests for documents it never saw, and stop showing progress in the mode line that a server reported before it shut down or died. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Restart the language server when it has exited with status 0, which was taken for a server still running, so every later request failed with "Process copilot server not running". ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Close and reopen a buffer in the language server when its major mode changes (as `revert-buffer` also does unless it preserves modes), instead of leaving the server with the old text and language while the buffer's changes went unreported, and remove a completion shown at that moment rather than stranding it on screen. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

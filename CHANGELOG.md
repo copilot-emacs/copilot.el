@@ -18,6 +18,7 @@
 - Report accepted next edit suggestions to the server as a `workspace/executeCommand` request rather than a notification, which the server silently dropped. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Record failed next edit suggestion requests in `*copilot-language-server-log*` instead of the echo area, which got a new error after every idle pause on a server too old for NES, and warn about such a server once rather than in every buffer that turns on `copilot-nes-mode`. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Drop a next edit suggestion computed for text that changed while the request was in flight (and cancel that request), instead of drawing it over the shifted text, where accepting it mangled the wrong characters. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Drop a next edit suggestion that arrives after `copilot-nes-mode` is turned off, which left its overlays behind for good and kept hiding `copilot-mode` completions in that buffer. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

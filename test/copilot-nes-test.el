@@ -797,7 +797,39 @@ for text shown after it."
           (when (get-buffer "*copilot-language-server-log*")
             (kill-buffer "*copilot-language-server-log*"))
           (funcall error-fn '(:code -32800 :message "Request cancelled"))
-          (expect (get-buffer "*copilot-language-server-log*") :to-be nil)))))
+          (expect (get-buffer "*copilot-language-server-log*") :to-be nil))))
+
+    (it "drops a response that arrives after the mode is turned off"
+      (spy-on 'copilot-nes--check-server-version)
+      (with-temp-buffer
+        (setq-local copilot--line-bias 1)
+        (insert "hello world\n")
+        (copilot-nes-mode 1)
+        (copilot-nes--request)
+        (let ((success-fn (plist-get (nthcdr 3 (spy-calls-args-for
+                                                'jsonrpc--async-request-1 0))
+                                     :success-fn)))
+          (copilot-nes-mode -1)
+          (funcall success-fn
+                   (list :edits
+                         (vector (list :text "planet"
+                                       :range (list :start (list :line 0 :character 6)
+                                                    :end (list :line 0 :character 11))
+                                       :textDocument (list :uri (copilot--get-uri)
+                                                           :version copilot--doc-version)))))
+          ;; With the mode off nothing would ever clear it, and it would
+          ;; keep suppressing copilot-mode completions.
+          (expect copilot-nes--edit :to-be nil)
+          (expect copilot-nes--overlays :to-be nil))))
+
+    (it "cancels the request in flight when the mode is turned off"
+      (spy-on 'copilot-nes--check-server-version)
+      (with-temp-buffer
+        (copilot-nes-mode 1)
+        (copilot-nes--request)
+        (copilot-nes-mode -1)
+        (expect 'jsonrpc-notify :to-have-been-called-with
+                copilot--connection '$/cancelRequest '(:id 1)))))
 
   ;;
   ;; Server version check

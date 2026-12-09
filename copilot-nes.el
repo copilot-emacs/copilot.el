@@ -93,6 +93,8 @@
 ;; Buffer-local state
 ;;
 
+(defvar copilot-nes-mode)               ; Defined by `define-minor-mode' below
+
 (defvar-local copilot-nes--edit nil
   "The pending NES edit plist, or nil.
 Contains keys :text, :range, :command, and :textDocument.")
@@ -351,7 +353,10 @@ meaningless once the text has changed."
                    :position pos)
              :success-fn
              (lambda (response)
-               (copilot-nes--handle-response response uri version))
+               ;; Turning the mode off may have raced the response, and
+               ;; nothing would clear a suggestion shown without it.
+               (when copilot-nes-mode
+                 (copilot-nes--handle-response response uri version)))
              :error-fn
              (lambda (err)
                (unless (eql (plist-get err :code) -32800) ; Request canceled
@@ -528,6 +533,7 @@ otherwise `copilot-nes-mode' produces no suggestions.
                 (track-changes-register #'copilot-nes--on-change :nobefore t)))
         (add-hook 'post-command-hook #'copilot-nes--post-command nil t))
     (copilot-nes--cancel-timer)
+    (copilot-nes--cancel-request)
     (copilot-nes--clear)
     (when copilot-nes--track-changes-id
       (track-changes-unregister copilot-nes--track-changes-id)

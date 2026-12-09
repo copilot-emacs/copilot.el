@@ -1560,7 +1560,33 @@
     (it "errors when no chat buffer exists"
       (when (get-buffer copilot-chat--buffer-name)
         (kill-buffer copilot-chat--buffer-name))
-      (expect (copilot-chat-send "hello") :to-throw 'user-error)))
+      (expect (copilot-chat-send "hello") :to-throw 'user-error))
+
+    (it "refuses to send while the last message awaits its answer"
+      ;; Nothing streams until the server's begin, but a second message
+      ;; would start a second conversation streaming into the same chat.
+      (when (get-buffer copilot-chat--buffer-name)
+        (kill-buffer copilot-chat--buffer-name))
+      (let ((copilot-chat--active-buffers nil)
+            (captured nil))
+        (unwind-protect
+            (progn
+              (spy-on 'display-buffer)
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'jsonrpc-notify)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn method &rest _)
+                        (push method captured)
+                        (list 1)))
+              (with-temp-buffer (copilot-chat "first"))
+              (expect (copilot-chat-send "second") :to-throw 'user-error)
+              (expect (seq-count (lambda (m) (eq m 'conversation/create))
+                                 captured)
+                      :to-equal 1)
+              (with-current-buffer copilot-chat--buffer-name
+                (expect (buffer-string) :not :to-match "second")))
+          (kill-buffer copilot-chat--buffer-name)))))
 
   (describe "copilot-chat-compose"
     (before-each

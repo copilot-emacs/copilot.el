@@ -814,6 +814,17 @@ acknowledges it with its first progress notification, until the turn
 ends."
   (or copilot-chat--streaming-p copilot-chat--current-request))
 
+(defun copilot-chat--ensure-idle ()
+  "Signal a `user-error' while the current chat buffer has a turn in flight.
+Every command that starts a turn checks this first: with a single set
+of per-buffer capture slots, a turn started before the previous one
+ends would pair the previous request with the next response in the
+session log (and lose the new turn's answer entirely), and before the
+server has named the first conversation it would even start a second
+one, streaming into the same buffer."
+  (when (copilot-chat--busy-p)
+    (user-error "Copilot Chat: A response is currently being streamed")))
+
 (defun copilot-chat--live-turn-p (chat-buf token)
   "Return non-nil when TOKEN is still the turn CHAT-BUF is waiting on.
 A reply that arrives after its turn was stopped or reset, or after
@@ -3741,8 +3752,7 @@ for editing before it is re-sent."
   (interactive "P")
   (unless (derived-mode-p 'copilot-chat-mode)
     (user-error "Copilot Chat: Not in a chat buffer"))
-  (when (or copilot-chat--streaming-p copilot-chat--current-request)
-    (user-error "Copilot Chat: A response is currently being streamed"))
+  (copilot-chat--ensure-idle)
   (unless copilot-chat--last-request
     (user-error "Copilot Chat: No previous request to retry"))
   (unless copilot-chat--conversation-id
@@ -4018,12 +4028,7 @@ Otherwise, create a new conversation."
     (with-current-buffer chat-buf
       (unless (derived-mode-p 'copilot-chat-mode)
         (copilot-chat-mode))
-      ;; Refuse to start a turn while one is in flight: with a single
-      ;; set of per-buffer capture slots, an interleaved turn would
-      ;; pair the previous request with the next response in the
-      ;; session log (and lose the new turn's answer entirely).
-      (when (or copilot-chat--streaming-p copilot-chat--current-request)
-        (user-error "Copilot Chat: A response is currently being streamed"))
+      (copilot-chat--ensure-idle)
       (setq copilot-chat--source-buffer source-buf
             copilot-chat--workspace workspace))
     (display-buffer chat-buf)
@@ -4042,8 +4047,7 @@ When called interactively, prompt for the message."
     (unless chat-buf
       (user-error "Copilot Chat: No active chat buffer"))
     (with-current-buffer chat-buf
-      (when copilot-chat--streaming-p
-        (user-error "Copilot Chat: A response is currently being streamed"))
+      (copilot-chat--ensure-idle)
       (copilot-chat--insert-prompt message)
       (copilot-chat--send-message message))))
 

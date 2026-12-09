@@ -1008,24 +1008,38 @@ Return the resulting `user-error' message string."
         (expect (copilot--effective-lsp-settings)
                 :to-equal '(:github (:copilot (:other "value"))))))
 
-    (it "omits :mcp when no servers are configured"
+    (it "omits the MCP config when no servers are configured"
       (let ((copilot-completion-model nil)
             (copilot-mcp-servers nil)
             (copilot-lsp-settings '(:foo "bar")))
-        (expect (plist-member (copilot--effective-lsp-settings) :mcp)
-                :to-be nil)))
+        (expect (copilot--effective-lsp-settings) :to-equal '(:foo "bar"))))
 
-    (it "encodes configured MCP servers as a JSON string"
+    (it "encodes configured MCP servers as a JSON string under github.copilot"
       (let ((copilot-completion-model nil)
             (copilot-mcp-servers '(:fetch (:command "uvx"
                                            :args ["mcp-server-fetch"])))
             (copilot-lsp-settings nil))
         (let* ((result (copilot--effective-lsp-settings))
-               (mcp (plist-get result :mcp)))
+               (mcp (plist-get (plist-get (plist-get result :github) :copilot)
+                               :mcp)))
+          (expect (plist-member result :mcp) :to-be nil)
           (expect (stringp mcp) :to-be-truthy)
           (expect (json-parse-string mcp :object-type 'plist)
                   :to-equal '(:fetch (:command "uvx"
-                                      :args ["mcp-server-fetch"])))))))
+                                      :args ["mcp-server-fetch"]))))))
+
+    (it "merges the MCP config with the model and the user's own settings"
+      (let ((copilot-completion-model "gpt-4o")
+            (copilot-mcp-servers '(:fetch (:command "uvx")))
+            (copilot-lsp-settings (list :github (list :copilot (list :other "value"))
+                                        :foo "bar")))
+        (expect (copilot--effective-lsp-settings)
+                :to-equal '(:github (:copilot (:other "value"
+                                               :selectedCompletionModel "gpt-4o"
+                                               :mcp "{\"fetch\":{\"command\":\"uvx\"}}"))
+                            :foo "bar"))
+        (expect copilot-lsp-settings
+                :to-equal '(:github (:copilot (:other "value")) :foo "bar")))))
 
   (describe "copilot--notify-settings"
     (before-each

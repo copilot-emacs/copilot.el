@@ -367,11 +367,35 @@ Return the resulting `user-error' message string."
         (emacs-lisp-mode)
         (expect (copilot--get-language-id) :to-equal "emacs-lisp")))
 
-    (it "infers language from mode name for unknown modes"
+    (it "maps mode names through copilot-major-mode-alist"
       (with-temp-buffer
         (text-mode)
-        ;; text-mode -> copilot--mode-symbol strips -mode -> "text"
-        (expect (copilot--get-language-id) :to-equal "text"))))
+        (expect (copilot--get-language-id) :to-equal "plaintext"))
+      (with-temp-buffer
+        (js-mode)
+        (expect (copilot--get-language-id) :to-equal "javascript"))
+      (with-temp-buffer
+        (c++-mode)
+        (expect (copilot--get-language-id) :to-equal "cpp"))
+      (with-temp-buffer
+        (setq major-mode 'sh-mode)
+        (expect (copilot--get-language-id) :to-equal "shellscript")))
+
+    (it "maps tree-sitter modes like their classic counterparts"
+      (with-temp-buffer
+        (setq major-mode 'js-ts-mode)
+        (expect (copilot--get-language-id) :to-equal "javascript")))
+
+    (it "honors user additions to copilot-major-mode-alist"
+      (with-temp-buffer
+        (setq major-mode 'my-lang-mode)
+        (let ((copilot-major-mode-alist '(("my-lang" . "mylang"))))
+          (expect (copilot--get-language-id) :to-equal "mylang"))))
+
+    (it "infers language from mode name for unknown modes"
+      (with-temp-buffer
+        (setq major-mode 'frobnicate-mode)
+        (expect (copilot--get-language-id) :to-equal "frobnicate"))))
 
   (describe "copilot--infer-indentation-offset"
     (it "returns mode-specific offset for emacs-lisp-mode"

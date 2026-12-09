@@ -90,7 +90,8 @@ Set to a positive integer (e.g. 1000) to enable, 0 to disable, or nil
 for unlimited size.  Enabling event logging may slightly affect
 performance."
   :group 'copilot
-  :type 'integer
+  :type '(choice (integer :tag "Maximum size (0 disables)")
+                 (const :tag "Unlimited" nil))
   :package-version '(copilot . "0.1"))
 
 (defcustom copilot-server-args '("--stdio")
@@ -152,7 +153,7 @@ do with Emacs `xref' (cross-references to definitions and uses)."
   :package-version '(copilot . "0.7"))
 
 (define-obsolete-variable-alias 'copilot-show-code-citations
-  'copilot-show-code-references "0.7.1")
+  'copilot-show-code-references "0.8.0")
 
 (defcustom copilot-enable-parentheses-balancer t
   "Whether to post-process completions to balance parentheses in Lisp modes.
@@ -173,7 +174,9 @@ Set to nil to use completions from the server verbatim."
             (web-mode web-mode-markup-indent-offset web-mode-html-offset))
           editorconfig-indentation-alist)
   "Alist of `major-mode' to indentation map with optional fallbacks."
-  :type '(alist :key-type symbol :value-type (choice integer symbol))
+  :type '(alist :key-type symbol
+                :value-type (choice (repeat (choice integer symbol))
+                                    function))
   :group 'copilot
   :package-version '(copilot . "0.1"))
 
@@ -222,10 +225,9 @@ apply the next time it starts; `copilot-diagnose' restarts it."
   :package-version '(copilot . "0.10"))
 
 (defcustom copilot-lsp-server-version nil
-  "Copilot LSP server version.
-
-The default value is the preferred version and ensures functionality.
-You may adjust this variable at your own risk."
+  "Version of the Copilot language server to install, or nil for latest.
+`copilot-install-server' installs this version.  When it is set,
+starting the server warns if a different version is in use."
   :type '(choice (const :tag "Latest" nil)
                  (string :tag "Specific Version"))
   :group 'copilot
@@ -983,8 +985,8 @@ before `copilot--connection' is set, and so on recursively.")
    (t
     (let ((installed-version (copilot-installed-version)))
       (when (and copilot-lsp-server-version (not (equal installed-version copilot-lsp-server-version)))
-        (warn "This package has been tested for Copilot LSP server version %s but version %s has been detected.
-You can change the installed version with `M-x copilot-reinstall-server` or remove this warning by changing the value of `copilot-lsp-server-version'."
+        (warn "`copilot-lsp-server-version' pins Copilot LSP server version %s but version %s has been detected.
+You can install the pinned version with `M-x copilot-reinstall-server` or remove this warning by setting `copilot-lsp-server-version' to nil."
               copilot-lsp-server-version installed-version)))
     (setq copilot--connection (let ((copilot--connecting t))
                                 (copilot--make-connection)))
@@ -1712,7 +1714,7 @@ publicly available code), unrelated to Emacs `xref' cross-references."
     (message "Copilot: no public-code matches recorded yet.")))
 
 (define-obsolete-function-alias 'copilot-list-code-citations
-  'copilot-list-code-references "0.7.1")
+  'copilot-list-code-references "0.8.0")
 
 (copilot-on-request
  'window/showMessageRequest

@@ -2864,6 +2864,37 @@ Return the resulting `user-error' message string."
         (expect (copilot-current-completion) :to-equal "a)")
         (spy-on 'copilot--async-request)
         (copilot-accept-completion)
-        (expect (buffer-string) :to-equal "foo(a)")))))
+        (expect (buffer-string) :to-equal "foo(a)"))))
+
+  (describe "in overwrite-mode"
+    (before-each
+      (spy-on 'copilot--notify))
+
+    (it "lets a typed char replace one char of a mid-line suggestion's line"
+      (with-temp-buffer
+        (insert "x = ")
+        (save-excursion (insert "old"))
+        (overwrite-mode 1)
+        (copilot--display-overlay-completion "abc" nil "x = abc" (point) (point))
+        (let ((last-command-event ?a)
+              (this-command 'self-insert-command))
+          (copilot--pre-command)
+          (self-insert-command 1)
+          (copilot--post-command))
+        (expect (buffer-string) :to-equal "x = ald")
+        (expect (copilot--overlay-visible) :not :to-be-truthy)))
+
+    (it "still types through a suggestion at the end of a line"
+      (with-temp-buffer
+        (insert "x = ")
+        (overwrite-mode 1)
+        (copilot--display-overlay-completion "abc" nil "x = abc" (point) (point))
+        (let ((last-command-event ?a)
+              (this-command 'self-insert-command))
+          (copilot--pre-command)
+          (self-insert-command 1)
+          (copilot--post-command))
+        (expect (buffer-string) :to-equal "x = a")
+        (expect (copilot-current-completion) :to-equal "bc")))))
 
 ;;; copilot-test.el ends here

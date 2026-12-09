@@ -2,6 +2,8 @@
 
 ## main (unreleased)
 
+## 0.10.1 (2026-12-09)
+
 ### Bug Fixes
 
 - Fix client tools (`run_in_terminal`, `create_file` and friends) failing in agent mode with `TypeError: c is not iterable`: the server expects replies to its tool and context requests as a `[result, error]` pair. ([#555](https://github.com/copilot-emacs/copilot.el/issues/555))

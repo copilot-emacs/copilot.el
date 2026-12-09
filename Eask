@@ -1,7 +1,7 @@
 ;; -*- mode: eask; lexical-binding: t -*-
 
 (package "copilot"
-         "0.10.0"
+         "0.10.1"
          "An Emacs plugin for GitHub Copilot")
 
 (website-url "https://github.com/copilot-emacs/copilot.el")

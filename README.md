@@ -24,7 +24,7 @@ single global server is shared across all buffers and projects. See
 
 ## Requirements
 
-`copilot.el` requires Emacs 27+ and the following packages (installed automatically from MELPA):
+`copilot.el` requires Emacs 27.2+ and the following packages (installed automatically from MELPA):
 
 - `editorconfig`
 - `jsonrpc`

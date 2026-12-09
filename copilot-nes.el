@@ -113,12 +113,17 @@ Contains keys :text, :range, :command, and :textDocument.")
 ;; Internal helpers
 ;;
 
+(defvar copilot-nes--server-version-warned nil
+  "Non-nil once the user was warned that the server is too old for NES.")
+
 (defun copilot-nes--check-server-version ()
-  "Warn if the installed copilot-language-server is too old for NES."
-  (let ((installed (copilot-installed-version)))
+  "Warn once if the installed copilot-language-server is too old for NES."
+  (let ((installed (and (not copilot-nes--server-version-warned)
+                        (copilot-installed-version))))
     (when (and installed
                (version-list-< (version-to-list installed)
                                 (version-to-list copilot-nes--min-server-version)))
+      (setq copilot-nes--server-version-warned t)
       (display-warning
        'copilot-nes
        (format "NES requires copilot-language-server >= %s, but %s is installed.
@@ -133,6 +138,17 @@ Run `M-x copilot-reinstall-server' to upgrade."
            (start (plist-get range :start))
            (line (plist-get start :line)))
       (+ line copilot--line-bias))))
+
+(defun copilot-nes--log (format &rest args)
+  "Record a NES failure, described by FORMAT and ARGS, in the server log.
+NES asks for a suggestion after every idle pause, so reporting each
+failure in the echo area (e.g. on a server too old for NES) would bury
+everything else shown there."
+  (with-current-buffer (get-buffer-create "*copilot-language-server-log*")
+    (save-excursion
+      (goto-char (point-max))
+      (insert (propertize (concat "NES: " (apply #'format format args) "\n")
+                          'face 'error)))))
 
 (defun copilot-nes--range-to-region (range)
   "Convert an LSP RANGE plist to a (BEG . END) cons in buffer positions."
@@ -318,9 +334,12 @@ EXPECTED-VERSION and the URI matches EXPECTED-URI."
        :success-fn
        (lambda (response)
          (copilot-nes--handle-response response uri version))
+       :error-fn
+       (lambda (err)
+         (copilot-nes--log "textDocument/copilotInlineEdit failed: %S" err))
        :timeout-fn
        (lambda ()
-         (copilot--log 'warning "NES request timed out."))))))
+         (copilot-nes--log "textDocument/copilotInlineEdit timed out"))))))
 
 ;;
 ;; Accept

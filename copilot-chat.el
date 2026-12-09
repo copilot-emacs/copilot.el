@@ -101,10 +101,9 @@ optional:
 A key omitted from a preset leaves the corresponding variable
 untouched, so a preset can change just a single setting.
 
-A preset's model takes effect on your next message, including the
-current conversation, since the model is sent with every turn.  Agent
-mode takes effect on the next new conversation, since it is fixed when
-a conversation is created.
+A preset takes effect on your next message, including in the current
+conversation, since the model and the chat mode are sent with every
+turn.
 
 Example:
 
@@ -136,9 +135,10 @@ you can see what will be written before answering."
 When the limit is reached the command is killed and reported as timed
 out.  Set to nil to allow commands to run without a timeout.
 
-The command runs asynchronously: Emacs stays responsive while it works,
-the language-server connection keeps flowing, and you can abort a
-running command with \\[keyboard-quit]."
+While the command runs, Emacs keeps talking to the language server but
+neither redraws the screen nor acts on your keystrokes: they wait until
+the command finishes or times out.  \\[keyboard-quit] aborts the
+running command."
   :type '(choice (const :tag "No timeout" nil)
                  (natnum :tag "Seconds"))
   :group 'copilot-chat
@@ -161,10 +161,11 @@ after \\[copilot-diagnose])."
 
 (defcustom copilot-chat-show-status-header t
   "When non-nil, show a status header line in the chat buffer.
-The header shows at a glance whether Agent or Ask mode is active, which
-model answers, and in agent mode how many tools are available.  It is
-set up when the chat buffer is created, so changing this takes effect
-for new chat buffers."
+The header shows at a glance which chat mode is active (Agent, Ask, or
+one chosen with `copilot-chat-select-mode'), which model answers, and in
+an agent-kind mode how many tools are available.  It is set up when the
+chat buffer is created, so changing this takes effect for new chat
+buffers."
   :type 'boolean
   :group 'copilot-chat
   :package-version '(copilot . "0.8"))
@@ -225,7 +226,8 @@ Use the conventional commit format: a concise summary line of at most
 the why behind the change.  Return ONLY the commit message text, without
 markdown code fences and without any commentary."
   "Instruction prepended to the staged diff when generating a commit message.
-Used by `copilot-chat-insert-commit-message'."
+Used by `copilot-chat-insert-commit-message' only on a server too old to
+provide `git/commitGenerate', which writes the message itself."
   :type 'string
   :group 'copilot-chat
   :package-version '(copilot . "0.8"))
@@ -659,9 +661,8 @@ project modes) are fetched from the server.  `Agent' and `InlineAgent'
 are agent-kind modes that let Copilot run tools; `InlineAgent' uses a
 restricted tool set aimed at inline editing.
 
-The selection takes effect on the next new conversation, since the mode
-is fixed when a conversation is created (start one by resetting the chat
-with `copilot-chat-reset' or sending a message in a fresh chat)."
+The selection takes effect on your next message, including in the
+current conversation, since the mode is sent with every turn."
   (interactive)
   (let ((modes (copilot-chat--available-modes)))
     (unless modes
@@ -678,9 +679,7 @@ with `copilot-chat-reset' or sending a message in a fresh chat)."
            (choice (completing-read "Chat mode: " choices nil t))
            (mode (cdr (assoc choice choices))))
       (setq copilot-chat--mode mode)
-      (message
-       "Copilot Chat: Mode set to %s (takes effect on the next new conversation)"
-       (plist-get mode :name)))))
+      (message "Copilot Chat: Mode set to %s" (plist-get mode :name)))))
 
 (defun copilot-chat--maybe-warn-model-lacks-tools ()
   "Warn when agent mode is on but the active model cannot call tools.
@@ -1513,8 +1512,10 @@ cleanup and leaving the tool request unanswered."
   "Run ARGV (a program followed by its arguments) asynchronously.
 NAME labels the process and its hidden output buffer.  Pump process and
 connection events with `accept-process-output' instead of blocking, so
-redisplay and the language-server connection keep working, and honor
-TIMEOUT seconds (nil for none).  \\[keyboard-quit] aborts the command.
+the language-server connection keeps working, and honor TIMEOUT seconds
+\(nil for none).  \\[keyboard-quit] aborts the command.  Run from a
+request handler, as it is, this still holds up redisplay and keyboard
+input until it returns.
 
 Return a plist with keys `:output' (combined stdout and stderr),
 `:status' (one of `success', `error', `timeout', `cancelled'), and
@@ -1556,7 +1557,7 @@ otherwise)."
       (when (buffer-live-p buffer) (kill-buffer buffer)))))
 
 (defun copilot-chat--run-process (command)
-  "Run shell COMMAND asynchronously, keeping Emacs responsive.
+  "Run shell COMMAND asynchronously, without blocking the server connection.
 Honor `copilot-chat-terminal-timeout'.  \\[keyboard-quit] aborts the
 running command (reported as `cancelled'); it does not abort the whole
 agent turn, for which `copilot-chat-stop' is available.
@@ -4563,11 +4564,10 @@ left untouched.
 Called interactively, NAME is read with completion from
 `copilot-chat-presets'.
 
-The model takes effect on your next message, including the current
-conversation (the model is sent with every turn).  Agent mode takes
-effect on the next new conversation, since it is fixed when a
-conversation is created.  See `copilot-chat-presets' for the recognized
-keys and an example."
+The preset takes effect on your next message, including in the current
+conversation, since the model and the chat mode are sent with every
+turn.  See `copilot-chat-presets' for the recognized keys and an
+example."
   (interactive
    (list (progn
            (unless copilot-chat-presets

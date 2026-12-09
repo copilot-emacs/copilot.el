@@ -2367,10 +2367,59 @@ Return the resulting `user-error' message string."
         (emacs-lisp-mode)
         (insert ";; (require cl-)")
         (search-backward ")")
+        ;; As `copilot--show-completion' passes it: the insert text, minus
+        ;; the prefix the line already has, carries the replaced closer.
         (let* ((start (point))
                (end (1+ start))
-               (result (copilot-balancer-fix-completion start end "lib")))
+               (result (copilot-balancer-fix-completion start end "lib)")))
           (expect (nth 2 result) :to-equal "lib)"))))))
+
+(describe "copilot-balancer in strings and comments"
+  (it "keeps a closer that ends a comment"
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(defun f ()\n  ;; Returns nil ")
+      (save-excursion (insert "\n  nil)\n"))
+      (expect (nth 2 (copilot-balancer-fix-completion (point) (point) "(see `g')"))
+              :to-equal "(see `g')")))
+
+  (it "keeps a closer inside a string"
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(defun f ()\n  (message \"smile ")
+      (save-excursion (insert "\"))\n"))
+      (expect (nth 2 (copilot-balancer-fix-completion (point) (point) ":)"))
+              :to-equal ":)")))
+
+  (it "adds no closers to an unfinished docstring"
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(defun f ()\n  \"Return the ")
+      (expect (nth 2 (copilot-balancer-fix-completion (point) (point) "value of foo."))
+              :to-equal "value of foo.")))
+
+  (it "adds no closers to a comment in an unfinished form"
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(defun f ()\n  ;; Returns ")
+      (expect (nth 2 (copilot-balancer-fix-completion (point) (point) "the answer"))
+              :to-equal "the answer")))
+
+  (it "still balances a completion that closes the string it starts in"
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(defun f ()\n  (message \"hi")
+      (expect (nth 2 (copilot-balancer-fix-completion (point) (point) "\")))))"))
+              :to-equal "\"))")))
+
+  (it "still balances code after a string with parens in it"
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(defun f ()\n  ")
+      (save-excursion (insert ")\n"))
+      (expect (nth 2 (copilot-balancer-fix-completion
+                      (point) (point) "(message \"(%d)\" 1))"))
+              :to-equal "(message \"(%d)\" 1)"))))
 
   ;;
   ;; copilot-completion-map

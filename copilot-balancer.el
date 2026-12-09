@@ -79,36 +79,38 @@ Only trims `)' `]' `}' -- not double quotes."
         (setq i (1+ i)))))
     (cl-oddp count)))
 
+(defun copilot-balancer--parse-state (text syntax-table)
+  "Return the `parse-partial-sexp' state at the end of TEXT.
+TEXT is parsed with SYNTAX-TABLE, from its start."
+  (with-temp-buffer
+    (set-syntax-table syntax-table)
+    (insert text)
+    (parse-partial-sexp (point-min) (point-max))))
+
 (defun copilot-balancer--compute-closers (prefix completion suffix syntax-table)
   "Compute closing delimiters needed to balance PREFIX + COMPLETION + SUFFIX.
 Uses SYNTAX-TABLE for parsing.  Returns a string of closing characters."
-  (with-temp-buffer
-    (set-syntax-table syntax-table)
-    (insert prefix completion suffix)
-    (let* ((state (parse-partial-sexp (point-min) (point-max)))
-           (open-positions (nth 9 state))
-           (closers ""))
-      (dolist (pos open-positions)
-        (let ((closer (matching-paren (char-after pos))))
-          (when closer
-            (setq closers (concat (string closer) closers)))))
-      closers)))
+  (let ((text (concat prefix completion suffix))
+        (closers ""))
+    (dolist (pos (nth 9 (copilot-balancer--parse-state text syntax-table)))
+      (let ((closer (matching-paren (aref text (1- pos)))))
+        (when closer
+          (setq closers (concat (string closer) closers)))))
+    closers))
 
-(defun copilot-balancer--fix-lisp (start end completion)
-  "Fix Lisp COMPLETION from START to END by balancing delimiters."
+(defun copilot-balancer--in-string-or-comment-p (text syntax-table)
+  "Return non-nil if TEXT, parsed with SYNTAX-TABLE, ends in a string or comment."
+  (let ((state (copilot-balancer--parse-state text syntax-table)))
+    (or (nth 3 state) (nth 4 state))))
+
+(defun copilot-balancer--balance-lisp (start end completion prefix)
+  "Balance the delimiters of Lisp COMPLETION from START to END.
+PREFIX is the text of the surrounding top-level form before START."
   (let* ((trimmed (copilot-balancer-trim-closing-pairs-at-end completion))
          (infix-fixup (and (= start end)
                            (eql (char-after end) ?\")
                            (copilot-balancer--odd-quotes-p completion)))
          (end (if infix-fixup (1+ end) end))
-         (prefix (save-excursion
-                   (save-restriction
-                     (widen)
-                     (goto-char start)
-                     (condition-case nil
-                         (beginning-of-defun)
-                       (scan-error (goto-char (point-min))))
-                     (buffer-substring-no-properties (point) start))))
          (suffix (save-excursion
                    (save-restriction
                      (widen)
@@ -128,6 +130,23 @@ Uses SYNTAX-TABLE for parsing.  Returns a string of closing characters."
                         (copilot-balancer-trim-closing-pairs-at-end replaced)))
                   (substring replaced (length replaced-trimmed))))))))
     (list start end (concat trimmed closers (or replaced-closers "")))))
+
+(defun copilot-balancer--fix-lisp (start end completion)
+  "Fix Lisp COMPLETION from START to END by balancing delimiters.
+A COMPLETION that ends inside a string or comment is left alone, as the
+delimiters there are text."
+  (let ((prefix (save-excursion
+                  (save-restriction
+                    (widen)
+                    (goto-char start)
+                    (condition-case nil
+                        (beginning-of-defun)
+                      (scan-error (goto-char (point-min))))
+                    (buffer-substring-no-properties (point) start)))))
+    (if (copilot-balancer--in-string-or-comment-p
+         (concat prefix completion) (syntax-table))
+        (list start end completion)
+      (copilot-balancer--balance-lisp start end completion prefix))))
 
 (defun copilot-balancer-fix-completion (start end completion)
   "Fix COMPLETION from START to END."

@@ -39,6 +39,7 @@
 - Clear a visible completion when other code changes the text under it, e.g. `copilot-chat-insert-commit-message` or `copilot-chat-insert-code-block` inserting at point, instead of hiding the inserted text behind the suggestion until `TAB` deleted it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Stop a character typed in `overwrite-mode` from erasing the rest of the line while a mid-line suggestion is shown; it now replaces one character, as it does without one. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Escape `#`, `?` and `%` in file URIs, so a file under a directory like `C#` no longer reaches the server as a URI with a fragment, and decode the UTF-8 in URIs coming back, so files with non-ASCII names open under their real name. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Find the indentation offset of modes such as `c-mode`, `js-mode`, `ruby-mode` and `sh-mode` with recent editorconfig versions (including the one built into Emacs 30), which dropped them from `editorconfig-indentation-alist`: ask editorconfig which variables it would set instead of sending `tab-width` and warning about a missing offset in every buffer. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

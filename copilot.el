@@ -1211,6 +1211,30 @@ Sends `$/cancelRequest' to the server and resets the stored request ID."
 (defvar-local copilot--indent-warning-printed-p nil
   "Flag indicating whether indent warning was already printed.")
 
+(defvar editorconfig-indent-size-vars)
+
+(defun copilot--first-offset (specs)
+  "Return the first of SPECS that is a number or a variable bound to one."
+  (cl-some (lambda (s)
+             (cond ((numberp s) s)
+                   ((and (symbolp s) (boundp s) (numberp (symbol-value s)))
+                    (symbol-value s))))
+           specs))
+
+(defun copilot--editorconfig-indentation-offset ()
+  "Return the indentation offset in the variables editorconfig would set.
+Recent editorconfig versions, like the one built into Emacs 30, leave
+most modes out of `editorconfig-indentation-alist': the major mode
+names its variables in `editorconfig-indent-size-vars', or editorconfig
+guesses them from the mode's name.  Return nil when that gives none."
+  (when (boundp 'editorconfig-indent-size-vars)
+    (copilot--first-offset
+     (if (functionp editorconfig-indent-size-vars)
+         ;; It maps a size to (VARIABLE . VALUE) pairs; any size tells
+         ;; us the variables.
+         (mapcar #'car-safe (funcall editorconfig-indent-size-vars 1))
+       editorconfig-indent-size-vars))))
+
 (defun copilot--infer-indentation-offset ()
   "Infer indentation offset."
   (or (let ((mode major-mode))
@@ -1220,14 +1244,11 @@ Sends `$/cancelRequest' to the server and resets the stored request ID."
           (let ((indent-spec (alist-get mode copilot-indentation-alist)))
             (cond
              ((listp indent-spec)
-              (cl-some (lambda (s)
-                         (cond ((numberp s) s)
-                               ((and (boundp s) (numberp (symbol-value s)))
-                                (symbol-value s))))
-                       indent-spec))
+              (copilot--first-offset indent-spec))
              ((functionp indent-spec) ; editorconfig 0.11.0+
               ;; This points to a setter, which do not call
               nil)))))
+      (copilot--editorconfig-indentation-offset)
       (progn
         (when (and
                (not copilot-indent-offset-warning-disable)

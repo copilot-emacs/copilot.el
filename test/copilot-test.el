@@ -416,7 +416,26 @@ Return the resulting `user-error' message string."
         (fundamental-mode)
         (let ((copilot-indent-offset-warning-disable t)
               (tab-width 8))
-          (expect (copilot--infer-indentation-offset) :to-equal 8)))))
+          (expect (copilot--infer-indentation-offset) :to-equal 8))))
+
+    (it "finds the offset of modes recent editorconfig no longer lists"
+      (spy-on 'display-warning)
+      (with-temp-buffer
+        (c-mode)
+        (setq-local c-basic-offset 3)
+        (expect (copilot--infer-indentation-offset) :to-equal 3))
+      (with-temp-buffer
+        (js-mode)
+        (setq-local js-indent-level 2)
+        (expect (copilot--infer-indentation-offset) :to-equal 2))
+      (expect 'display-warning :not :to-have-been-called))
+
+    (it "reads the variables a mode names in editorconfig-indent-size-vars"
+      (with-temp-buffer
+        (setq major-mode 'frobnicate-mode)
+        (setq-local standard-indent 6)
+        (setq-local editorconfig-indent-size-vars '(standard-indent))
+        (expect (copilot--infer-indentation-offset) :to-equal 6))))
 
   ;;
   ;; copilot--get-source

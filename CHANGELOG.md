@@ -28,6 +28,7 @@
 - Make the agent's `create_file` tool refuse to overwrite an existing file (telling the model to edit it instead) and refuse relative paths, which resolved against whatever directory the request happened to be handled in; it used to replace the file silently, without a backup and behind the back of any buffer visiting it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Make `copilot-chat-add-region-reference` send the region's lines as counted from the start of the file, rather than from the start of the narrowing (and off by `copilot-mode`'s view of large files). ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Make a preset's `:agent-mode` take effect after a mode was chosen with `copilot-chat-select-mode`, which kept winning over it; `copilot-chat-apply-preset` now clears the chosen mode, as the menu's agent-mode toggle does. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Drop `InlineAgent` from the modes `copilot-chat-select-mode` offers when the server reports none, as the server only accepts `Ask` and `Agent` as a chat mode. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

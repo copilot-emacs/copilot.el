@@ -3580,10 +3580,11 @@
       (expect 'jsonrpc-request :to-have-been-called-times 1))
 
     (it "falls back to the built-ins when the server returns none"
+      ;; Only kinds the server's `chatMode' accepts.
       (spy-on 'jsonrpc-request :and-return-value [])
       (let ((kinds (mapcar (lambda (m) (plist-get m :kind))
                            (copilot-chat--available-modes))))
-        (expect kinds :to-equal '("Ask" "Agent" "InlineAgent"))))
+        (expect kinds :to-equal '("Ask" "Agent"))))
 
     (it "returns nil when the query fails"
       (spy-on 'copilot--log)

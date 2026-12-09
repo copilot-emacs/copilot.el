@@ -1203,15 +1203,17 @@ The cached items' ranges are only valid for the text of that moment.")
 Used to prevent `copilot--post-command' from immediately cancelling
 a request that was just initiated by a wrapper command.")
 
+(defun copilot--cancel-request (id)
+  "Ask the server to stop working on request ID, if it is still running.
+A dead server has nothing to cancel, so nothing is sent then."
+  (when (and id (copilot--connection-alivep))
+    (jsonrpc-notify copilot--connection '$/cancelRequest (list :id id))))
+
 (defun copilot--cancel-completion ()
   "Cancel the in-flight completion request, if any.
 Sends `$/cancelRequest' to the server and resets the stored request ID."
-  (when copilot--completion-request-id
-    (when (copilot--connection-alivep)
-      (jsonrpc-notify copilot--connection
-                      '$/cancelRequest
-                      (list :id copilot--completion-request-id)))
-    (setq copilot--completion-request-id nil)))
+  (copilot--cancel-request copilot--completion-request-id)
+  (setq copilot--completion-request-id nil))
 
 (defvar-local copilot--indent-warning-printed-p nil
   "Flag indicating whether indent warning was already printed.")

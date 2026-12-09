@@ -837,10 +837,7 @@ CHAT-BUF was killed, must leave the chat alone."
 Ask the server to stop working on it, and drop the turn's streaming and
 capture state, so whatever the server still sends for it (progress, its
 reply or an error) is ignored."
-  (when (and copilot-chat--request-id (copilot--connection-alivep))
-    (jsonrpc-notify copilot--connection
-                    '$/cancelRequest
-                    (list :id copilot-chat--request-id)))
+  (copilot--cancel-request copilot-chat--request-id)
   (copilot-chat--end-streaming)
   (copilot-chat--remove-active-tokens (current-buffer))
   ;; A cancelled retry keeps the original exchange in place.
@@ -2523,9 +2520,7 @@ commands can report it.  Return non-nil when anything was cancelled."
         (let* ((token (car entry))
                (request-id (cdr entry))
                (sink (cdr (assoc token copilot-chat--active-buffers))))
-          (when (and request-id (copilot--connection-alivep))
-            (jsonrpc-notify copilot--connection '$/cancelRequest
-                            (list :id request-id)))
+          (copilot--cancel-request request-id)
           (setq copilot-chat--active-buffers
                 (assoc-delete-all token copilot-chat--active-buffers))
           (when (functionp sink)

@@ -1855,7 +1855,8 @@
   (describe "copilot-chat--send-turn"
     (it "registers tools for a conversation switched to agent mode"
       (let ((copilot-chat-use-agent-mode t)
-            (copilot-chat--tools-connection nil)
+            (copilot-chat--tools-registered nil)
+            (copilot-chat--server nil)
             (sent nil)
             (buf (get-buffer-create copilot-chat--buffer-name)))
         (unwind-protect
@@ -1869,7 +1870,8 @@
                       (lambda (_conn method &rest _)
                         (push method sent)
                         (cons nil nil)))
-              (copilot-chat--send-turn "now use the tools")
+              (with-current-buffer buf
+                (copilot-chat--send-message "now use the tools"))
               (expect (reverse sent)
                       :to-equal '(conversation/registerTools
                                   conversation/turn)))
@@ -3948,7 +3950,8 @@
       ;; The server reads them as the turn starts, but answers create only
       ;; once the turn is over.
       (let ((copilot-chat-use-agent-mode t)
-            (copilot-chat--tools-connection nil)
+            (copilot-chat--tools-registered nil)
+            (copilot-chat--server nil)
             (sent nil)
             (buf (get-buffer-create copilot-chat--buffer-name)))
         (unwind-protect
@@ -3961,7 +3964,7 @@
                       (lambda (_conn method &rest _)
                         (push method sent)
                         (cons nil nil)))
-              (copilot-chat--create "hello" #'ignore)
+              (with-current-buffer buf (copilot-chat--send-message "hello"))
               (expect (reverse sent)
                       :to-equal '(conversation/registerTools
                                   conversation/create)))
@@ -3969,7 +3972,8 @@
 
     (it "registers tools once per server"
       (let ((copilot-chat-use-agent-mode t)
-            (copilot-chat--tools-connection nil)
+            (copilot-chat--tools-registered nil)
+            (copilot-chat--server nil)
             (copilot--connection 'server-1)
             (buf (get-buffer-create copilot-chat--buffer-name)))
         (unwind-protect
@@ -3983,10 +3987,11 @@
                         (when (eq method 'conversation/registerTools)
                           (funcall (plist-get args :success-fn) []))
                         (cons nil nil)))
-              (copilot-chat--create "hello" #'ignore)
-              (copilot-chat--create "again" #'ignore)
-              (setq copilot--connection 'server-2)
-              (copilot-chat--create "restarted" #'ignore)
+              (with-current-buffer buf
+                (copilot-chat--send-message "hello")
+                (copilot-chat--send-message "again")
+                (setq copilot--connection 'server-2)
+                (copilot-chat--send-message "restarted"))
               (expect (seq-count
                        (lambda (args) (eq (nth 1 args) 'conversation/registerTools))
                        (spy-calls-all-args 'jsonrpc--async-request-1))
@@ -4183,6 +4188,8 @@
              (list :id "inline-agent" :name "InlineAgent"
                    :kind "InlineAgent" :isBuiltIn t))
             (copilot-chat-use-agent-mode nil)
+            (copilot-chat--tools-registered nil)
+            (copilot-chat--server nil)
             (buf (get-buffer-create copilot-chat--buffer-name)))
         (unwind-protect
             (progn
@@ -4198,7 +4205,7 @@
                                      (list :conversationId "test"
                                            :turnId "turn-1"))))
                         (cons nil nil)))
-              (copilot-chat--create "hello" #'ignore)
+              (with-current-buffer buf (copilot-chat--send-message "hello"))
               (expect 'copilot-chat--register-tools :to-have-been-called))
           (kill-buffer buf)))))
 

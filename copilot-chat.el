@@ -1821,8 +1821,6 @@ relative paths match the glob pattern."
 PATH is resolved relative to DIR.  Return nil when LINE does not have
 that shape."
   (when (string-match "\\`\\(.*?\\):\\([0-9]+\\):\\(.*\\)\\'" line)
-    ;; Read every group before calling `copilot--path-to-uri', whose
-    ;; `url-encode-url' clobbers the match data via its own `string-match'.
     (let ((path (match-string 1 line))
           (lineno (string-to-number (match-string 2 line)))
           (text (match-string 3 line)))

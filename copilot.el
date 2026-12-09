@@ -1289,20 +1289,31 @@ A buffer without a file (Dired, Magit, ...) is resolved from its
         (file-relative-name buffer-file-name root)
       (file-name-nondirectory buffer-file-name)))))
 
+(defconst copilot--uri-path-allowed-chars
+  (let ((chars (copy-sequence url-path-allowed-chars)))
+    ;; Unlike `url-encode-url', escape a literal %: the path is raw,
+    ;; never already encoded.
+    (aset chars ?% nil)
+    chars)
+  "Characters `copilot--path-to-uri' leaves unescaped in a file path.")
+
 (defun copilot--path-to-uri (path)
   "Convert file PATH to a URI string."
-  (cond
-   ((and (eq system-type 'windows-nt)
-         (not (string-prefix-p "/" path)))
-    (concat "file:///" (url-encode-url path)))
-   (t
-    (concat "file://" (url-encode-url path)))))
+  ;; Not `url-encode-url': it parses PATH as a URL, so a # or ? in a
+  ;; directory name started a fragment or a query.
+  (let ((encoded (url-hexify-string path copilot--uri-path-allowed-chars)))
+    (if (and (eq system-type 'windows-nt)
+             (not (string-prefix-p "/" path)))
+        (concat "file:///" encoded)
+      (concat "file://" encoded))))
 
 (defun copilot--uri-to-path (uri)
   "Convert a file URI to a percent-decoded path.
 Non-file URIs are returned unchanged."
   (if (string-prefix-p "file://" uri)
-      (let ((path (url-unhex-string (string-remove-prefix "file://" uri))))
+      (let ((path (decode-coding-string
+                   (url-unhex-string (string-remove-prefix "file://" uri))
+                   'utf-8)))
         ;; A Windows file URI is file:///c:/...; drop the leading slash
         ;; before the drive letter so the path isn't read as /c:/...
         ;; (which Emacs resolves against the current drive).
@@ -1759,8 +1770,7 @@ publicly available code), unrelated to Emacs `xref' cross-references."
             ((or (eq external t) (string-match-p "\\`https?://" uri))
              (browse-url uri))
             ((string-prefix-p "file://" uri)
-             (let* ((path (url-unhex-string
-                           (string-remove-prefix "file://" uri)))
+             (let* ((path (copilot--uri-to-path uri))
                     (buf (find-file-noselect path)))
                (if focus
                    (find-file path)

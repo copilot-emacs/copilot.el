@@ -45,6 +45,7 @@
 - Stop `copilot-chat-retry` from deleting the previous, successful turn on the server when the turn being retried was stopped or failed before the server got to it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Make `copilot-chat-stop` cancel a chat turn the server hasn't started answering yet instead of resetting the whole conversation, and make `copilot-chat-reset` cancel the turn in flight, so its answer no longer streams into the fresh chat and its late reply no longer brings the old conversation back. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Keep a late error from a stopped turn, or from a chat buffer that was killed, from ending the turn streaming in the current chat, and cancel the turn in flight when the chat buffer is killed, so it no longer keeps running and asking for tool confirmations. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Continue the chat in a new conversation that replays the transcript after the language server restarts (`copilot-diagnose`, a crash), instead of failing every follow-up with "Conversation with id ... does not exist" until a reset, refetch the chat modes, slash commands, default model and MCP tools from the new server, and say so rather than fail when compacting or rating the old conversation. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

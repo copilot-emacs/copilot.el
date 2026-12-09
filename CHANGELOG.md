@@ -43,6 +43,7 @@
 - Open the buffer in the language server before requesting a next edit suggestion for it, as a buffer is only opened once it's shown and a server restarted by another request has never seen it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Keep chat conversations going after a reply that takes longer than 10 seconds: the server answers `conversation/create` and `conversation/turn` only once the whole turn is done, and the request timeout threw that answer away, so the next message started a new conversation and a server crash left the chat stuck streaming. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Stop `copilot-chat-retry` from deleting the previous, successful turn on the server when the turn being retried was stopped or failed before the server got to it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Make `copilot-chat-stop` cancel a chat turn the server hasn't started answering yet instead of resetting the whole conversation, and make `copilot-chat-reset` cancel the turn in flight, so its answer no longer streams into the fresh chat and its late reply no longer brings the old conversation back. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

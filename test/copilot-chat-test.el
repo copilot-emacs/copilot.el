@@ -1298,7 +1298,54 @@
       ;; Should not error
       (when (get-buffer copilot-chat--buffer-name)
         (kill-buffer copilot-chat--buffer-name))
-      (copilot-chat-reset)))
+      (copilot-chat-reset))
+
+    (it "cancels the first turn and ignores its late reply"
+      ;; The conversation id is not known yet, so there is nothing to
+      ;; destroy; the turn itself must still be stopped, and its reply
+      ;; must not bring the old conversation back.
+      (when (get-buffer copilot-chat--buffer-name)
+        (kill-buffer copilot-chat--buffer-name))
+      (let ((copilot-chat--active-buffers nil)
+            (captured nil))
+        (unwind-protect
+            (progn
+              (spy-on 'display-buffer)
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'copilot-chat--default-model :and-return-value nil)
+              (spy-on 'jsonrpc-notify)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn method params &rest args)
+                        (push (list method params args) captured)
+                        (list 42)))
+              (with-temp-buffer (copilot-chat "q1"))
+              (let* ((create (assq 'conversation/create captured))
+                     (token (plist-get (nth 1 create) :workDoneToken)))
+                (copilot-chat--handle-progress
+                 (list :token token :value '(:kind "begin")))
+                (copilot-chat--handle-progress
+                 (list :token token :value '(:kind "report" :reply "old ")))
+                (copilot-chat-reset)
+                (expect 'jsonrpc-notify :to-have-been-called-with
+                        nil '$/cancelRequest '(:id 42))
+                (copilot-chat--handle-progress
+                 (list :token token :value '(:kind "report" :reply "answer")))
+                (copilot-chat--handle-progress
+                 (list :token token :value '(:kind "end")))
+                (setq captured nil)
+                (funcall (plist-get (nth 2 create) :success-fn)
+                         '(:conversationId "conv-old" :turnId "t1"))
+                (with-current-buffer copilot-chat--buffer-name
+                  (expect (buffer-string) :to-equal "")
+                  (expect copilot-chat--conversation-id :to-be nil)
+                  (expect copilot-chat--streaming-p :to-be nil)
+                  (expect copilot-chat--turns :to-be nil))
+                ;; The orphaned conversation is destroyed, not leaked.
+                (expect (plist-get (nth 1 (assq 'conversation/destroy captured))
+                                   :conversationId)
+                        :to-equal "conv-old")))
+          (kill-buffer copilot-chat--buffer-name)))))
 
   ;;
   ;; Compaction
@@ -2470,6 +2517,43 @@
               (with-current-buffer buf
                 (expect copilot-chat--conversation-id :not :to-be-truthy)
                 (expect (buffer-string) :to-equal "")))
+          (kill-buffer buf))))
+
+    (it "cancels a turn the server has not started answering yet"
+      ;; Between sending and the server's `begin' nothing is streaming,
+      ;; but there is a turn to cancel; resetting would wipe the
+      ;; transcript and leave the turn running.
+      (let ((buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--conversation-id "conv-1"
+                      copilot-chat--turns '(("q1" . "a1")))
+                (let ((inhibit-read-only t))
+                  (insert "You:\nq1\n\nCopilot:\na1\n\n")))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'copilot-chat--default-model :and-return-value nil)
+              (spy-on 'jsonrpc-notify)
+              (spy-on 'jsonrpc--async-request-1 :and-return-value (list 42))
+              (with-current-buffer buf
+                (copilot-chat--send-turn "q2")
+                (let ((token copilot-chat--work-done-token))
+                  (copilot-chat-stop)
+                  (expect 'jsonrpc-notify :to-have-been-called-with
+                          nil '$/cancelRequest '(:id 42))
+                  (expect copilot-chat--conversation-id :to-equal "conv-1")
+                  (expect copilot-chat--turns :to-equal '(("q1" . "a1")))
+                  (expect (buffer-string) :to-match "a1")
+                  (expect (buffer-string) :to-match "Cancelled")
+                  (expect copilot-chat--current-request :to-be nil)
+                  ;; Whatever the server still sends for it is dropped.
+                  (copilot-chat--handle-progress
+                   (list :token token :value '(:kind "begin")))
+                  (copilot-chat--handle-progress
+                   (list :token token :value '(:kind "report" :reply "late")))
+                  (expect (buffer-string) :not :to-match "late")
+                  (expect copilot-chat--streaming-p :to-be nil))))
           (kill-buffer buf)))))
 
   ;;

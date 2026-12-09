@@ -31,7 +31,7 @@ single global server is shared across all buffers and projects. See
 - `compat`
 - `track-changes`
 
-[@github/copilot-language-server][] ships precompiled native binaries for macOS (Apple Silicon & Intel), Linux (x64 & ARM64), and Windows (x64).  When npm is not available, `copilot-install-server` automatically downloads and installs the native binary, so Node.js is not required.  If you prefer to install via npm, Node.js 22+ is needed.  When the `node` first on your `PATH` is older than that (say, an nvm default pinned to an old release), point `copilot-node-executable` at a newer one; both the server and `copilot-install-server` will use it.
+[@github/copilot-language-server][] ships precompiled native binaries for macOS, Linux, and Windows, each on x64 and ARM64.  `copilot-install-server` installs the server with npm whenever it finds npm, and falls back to downloading the native binary for your platform otherwise.  To skip npm and Node.js even when they are around, run `M-x copilot-install-server-native` instead.  The npm install needs Node.js 22+.  When the `node` first on your `PATH` is older than that (say, an nvm default pinned to an old release), point `copilot-node-executable` at a newer one; both the server and `copilot-install-server` will use it.
 
 ## Quick Start
 
@@ -537,6 +537,7 @@ releases are not installable) the rest of copilot.el works as usual and
 | `copilot-menu` | Open a transient menu with the most common commands |
 | **Setup** | |
 | `copilot-install-server` | Install the language server |
+| `copilot-install-server-native` | Install the native server binary, without npm or Node.js |
 | `copilot-uninstall-server` | Remove the installed language server |
 | `copilot-reinstall-server` | Re-install the language server |
 | `copilot-login` | Log in to GitHub Copilot |

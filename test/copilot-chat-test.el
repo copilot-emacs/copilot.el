@@ -316,6 +316,27 @@
                   (expect copilot-chat--streaming-p :to-be-truthy))))
           (kill-buffer buf))))
 
+    (it "takes the conversation and turn ids from begin"
+      ;; The request's reply only comes once the turn is over, so begin
+      ;; is the first place they are known.
+      (let ((buf (get-buffer-create "*copilot-chat-test-begin-ids*")))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode))
+              (let ((copilot-chat--active-buffers
+                     (list (cons "test-token" buf))))
+                (copilot-chat--handle-progress
+                 (list :token "test-token"
+                       :value (list :kind "begin"
+                                    :conversationId "conv-1"
+                                    :turnId "turn-1")))
+                (with-current-buffer buf
+                  (expect copilot-chat--conversation-id :to-equal "conv-1")
+                  (expect copilot-chat--current-turn-id :to-equal "turn-1")
+                  (copilot-chat--stop-thinking-indicator))))
+          (kill-buffer buf))))
+
     (it "appends reply text on report"
       (let ((buf (get-buffer-create "*copilot-chat-test-report*")))
         (unwind-protect
@@ -1695,6 +1716,28 @@
                       :and-return-value (cons nil nil))
               (copilot-chat--create "hello" #'ignore)
               (expect copilot-chat--session-approved-tools :to-be nil))
+          (kill-buffer buf))))
+
+    ;; The server answers `conversation/create' only once the whole turn
+    ;; is done; jsonrpc's default 10s timeout dropped the reply (and with
+    ;; it the conversation id) for any longer turn.
+    (it "waits for the reply however long the turn takes"
+      (let ((captured-args nil)
+            (buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode))
+              (spy-on 'copilot-chat--default-model :and-return-value nil)
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn _method _params &rest args)
+                        (setq captured-args args)
+                        (cons nil nil)))
+              (copilot-chat--create "hello" #'ignore)
+              (expect (plist-member captured-args :timeout) :to-be-truthy)
+              (expect (plist-get captured-args :timeout) :to-be nil))
           (kill-buffer buf)))))
 
   ;;
@@ -1795,6 +1838,26 @@
                                        0)
                                  :name)
                       :to-equal "project"))
+          (kill-buffer buf))))
+
+    (it "waits for the reply however long the turn takes"
+      (let ((captured-args nil)
+            (buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--conversation-id "conv-1"))
+              (spy-on 'copilot-chat--default-model :and-return-value nil)
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn _method _params &rest args)
+                        (setq captured-args args)
+                        (cons nil nil)))
+              (copilot-chat--send-turn "follow-up")
+              (expect (plist-member captured-args :timeout) :to-be-truthy)
+              (expect (plist-get captured-args :timeout) :to-be nil))
           (kill-buffer buf)))))
 
   ;;
@@ -5087,6 +5150,23 @@
           (copilot-chat--one-shot "hello" #'ignore))
         (expect (plist-get captured :workspaceFolders)
                 :to-equal [(:uri "file:///proj/" :name "proj")])))
+
+    (it "waits for the reply however long the turn takes"
+      ;; A timed-out reply loses the conversation id, so the throwaway
+      ;; conversation would never be destroyed.
+      (let ((copilot-chat--active-buffers nil)
+            (copilot-chat--one-shot-requests nil)
+            (captured-args nil))
+        (spy-on 'copilot--connection-alivep :and-return-value t)
+        (spy-on 'copilot-chat--default-model :and-return-value nil)
+        (spy-on 'jsonrpc--async-request-1
+                :and-call-fake
+                (lambda (_conn _method _params &rest args)
+                  (setq captured-args args)
+                  (cons 1 nil)))
+        (copilot-chat--one-shot "hello" #'ignore)
+        (expect (plist-member captured-args :timeout) :to-be-truthy)
+        (expect (plist-get captured-args :timeout) :to-be nil)))
 
     (it "collects the streamed reply and destroys the conversation"
       (let ((copilot-chat--active-buffers nil)

@@ -41,6 +41,7 @@
 - Escape `#`, `?` and `%` in file URIs, so a file under a directory like `C#` no longer reaches the server as a URI with a fragment, and decode the UTF-8 in URIs coming back, so files with non-ASCII names open under their real name. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Find the indentation offset of modes such as `c-mode`, `js-mode`, `ruby-mode` and `sh-mode` with recent editorconfig versions (including the one built into Emacs 30), which dropped them from `editorconfig-indentation-alist`: ask editorconfig which variables it would set instead of sending `tab-width` and warning about a missing offset in every buffer. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Open the buffer in the language server before requesting a next edit suggestion for it, as a buffer is only opened once it's shown and a server restarted by another request has never seen it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Keep chat conversations going after a reply that takes longer than 10 seconds: the server answers `conversation/create` and `conversation/turn` only once the whole turn is done, and the request timeout threw that answer away, so the next message started a new conversation and a server crash left the chat stuck streaming. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

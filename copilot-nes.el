@@ -146,11 +146,7 @@ Run `M-x copilot-reinstall-server' to upgrade."
 NES asks for a suggestion after every idle pause, so reporting each
 failure in the echo area (e.g. on a server too old for NES) would bury
 everything else shown there."
-  (with-current-buffer (get-buffer-create "*copilot-language-server-log*")
-    (save-excursion
-      (goto-char (point-max))
-      (insert (propertize (concat "NES: " (apply #'format format args) "\n")
-                          'face 'error)))))
+  (copilot--server-log (concat "NES: " (apply #'format format args)) 'error))
 
 (defun copilot-nes--range-to-region (range)
   "Convert an LSP RANGE plist to a (BEG . END) cons in buffer positions.

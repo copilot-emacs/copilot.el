@@ -798,20 +798,23 @@ downloading precompiled native binaries from the npm registry."
        ;; Not a zero exit status: a server that exited cleanly has one too.
        (process-live-p (jsonrpc--process copilot--connection))))
 
+(defun copilot--ensure-server ()
+  "Start the Copilot server unless it is running."
+  (unless (copilot--connection-alivep)
+    (copilot--start-server)))
+
 (defmacro copilot--request (method &optional params &rest args)
   "Send a request to the copilot server for METHOD with PARAMS and ARGS.
 When PARAMS is nil, send an empty JSON object so the server does not
 reject the request with a schema-validation error."
   `(progn
-     (unless (copilot--connection-alivep)
-       (copilot--start-server))
+     (copilot--ensure-server)
      (jsonrpc-request copilot--connection ,method (or ,params (make-hash-table)) ,@args)))
 
 (defmacro copilot--notify (&rest args)
   "Send a notification to the copilot server with ARGS."
   `(progn
-     (unless (copilot--connection-alivep)
-       (copilot--start-server))
+     (copilot--ensure-server)
      (jsonrpc-notify copilot--connection ,@args)))
 
 (cl-defmacro copilot--async-request (method params &rest args
@@ -833,8 +836,7 @@ Returns the request ID (a number) so callers can cancel the request later."
                                 unless (eq k :error-fn)
                                 append (list k v))))
     `(progn
-       (unless (copilot--connection-alivep)
-         (copilot--start-server))
+       (copilot--ensure-server)
        ;; jsonrpc will use temp buffer for callbacks, so we need to save the
        ;; current buffer and restore it inside callback
        (let ((buf (current-buffer)))
@@ -850,6 +852,14 @@ Returns the request ID (a number) so callers can cancel the request later."
                                                         (copilot--log 'error "%s failed: %S"
                                                                       ,method err)))
                                         ,@filtered-args))))))
+
+(defun copilot--reset-server-state ()
+  "Forget what the server had: its open documents and running progress.
+A server that has just started, or replaced one that died, has neither."
+  (setq copilot--opened-buffers nil
+        copilot--workspace-folders nil)
+  (clrhash copilot--progress-sessions)
+  (clrhash copilot--progress-tokens))
 
 (defun copilot--shutdown-server (&optional at-exit)
   "Shut down the Copilot server with the standard LSP shutdown sequence.
@@ -873,10 +883,7 @@ reaped by Emacs anyway, so the `exit' notification is enough."
     (unless at-exit
       (jsonrpc-shutdown copilot--connection))
     (setq copilot--connection nil)
-    (setq copilot--opened-buffers nil)
-    (setq copilot--workspace-folders nil)
-    (clrhash copilot--progress-sessions)
-    (clrhash copilot--progress-tokens)
+    (copilot--reset-server-state)
     (setq copilot--status nil)
     (setq copilot--reported-status nil)
     (setq copilot--quota nil)))
@@ -1003,12 +1010,8 @@ You can install the pinned version with `M-x copilot-reinstall-server` or remove
               copilot-lsp-server-version installed-version)))
     (setq copilot--connection (let ((copilot--connecting t))
                                 (copilot--make-connection)))
-    ;; This may be a restart after the previous server died: the new one
-    ;; has no documents open and no progress running.
-    (setq copilot--opened-buffers nil)
-    (setq copilot--workspace-folders nil)
-    (clrhash copilot--progress-sessions)
-    (clrhash copilot--progress-tokens)
+    ;; This may be a restart after the previous server died.
+    (copilot--reset-server-state)
     (copilot--log 'info "Copilot server started.")
     (let* ((root (copilot--workspace-root))
            (root-uri (when root (copilot--path-to-uri root)))
@@ -2203,8 +2206,7 @@ Sends workspace folder and `textDocument/didOpen' notifications if
 the buffer has not been registered yet.  Safe to call multiple times."
   ;; Restart a dead server first, so the checks below look at what the
   ;; new server has open rather than at what the dead one had.
-  (unless (copilot--connection-alivep)
-    (copilot--start-server))
+  (copilot--ensure-server)
   (when-let* ((root (copilot--workspace-root))
               (root-uri (copilot--path-to-uri root)))
     (unless (member root-uri copilot--workspace-folders)

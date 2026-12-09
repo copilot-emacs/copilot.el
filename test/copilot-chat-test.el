@@ -937,7 +937,21 @@
                     '()))
           (spy-on 'copilot--get-source :and-return-value "")
           (copilot-chat--generate-context-doc)
-          (expect captured :to-be t)))))
+          (expect captured :to-be t))))
+
+    (it "leaves the source buffer's line bias alone"
+      ;; `copilot-mode' positions its didChange ranges with the bias of
+      ;; the window it sent in didOpen; a chat turn must not move it.
+      (with-temp-buffer
+        (let ((copilot-max-char 200)
+              (copilot-max-char-warning-disable t))
+          (dotimes (i 60) (insert (format "line_%02d = %d\n" i i)))
+          (setq-local copilot--line-bias 1)
+          (goto-char (point-max))
+          (setq copilot-chat--source-buffer (current-buffer))
+          (let ((doc (copilot-chat--generate-context-doc)))
+            (expect (plist-get doc :source) :to-match "line_59")
+            (expect copilot--line-bias :to-equal 1))))))
 
   ;;
   ;; Inline error display

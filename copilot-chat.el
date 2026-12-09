@@ -2027,8 +2027,12 @@ description and PR link) in the coding agent buffer."
         ;; debugging; suppress it here so merely chatting from a buffer
         ;; whose mode has no configured offset doesn't nag the user.
         (let* ((copilot-indent-offset-warning-disable t)
-               (doc (copilot--generate-doc)))
-          (plist-put doc :source (copilot--get-source))
+               (doc (copilot--generate-doc))
+               (bias copilot--line-bias))
+          ;; `copilot--get-source' resets the line bias, which
+          ;; `copilot-mode' needs to position its didChange ranges.
+          (plist-put doc :source (unwind-protect (copilot--get-source)
+                                   (setq copilot--line-bias bias)))
           doc)))))
 
 (defun copilot-chat--insert-error (error-msg)

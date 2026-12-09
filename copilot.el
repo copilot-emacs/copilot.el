@@ -1356,7 +1356,7 @@ Non-file URIs are returned unchanged."
 (defun copilot--get-major-mode-language-id ()
   "Get language ID from major mode."
   (let ((major-mode-symbol (copilot--mode-symbol (symbol-name major-mode))))
-    (alist-get major-mode copilot-major-mode-alist major-mode-symbol nil 'equal)))
+    (alist-get major-mode-symbol copilot-major-mode-alist major-mode-symbol nil #'equal)))
 
 (defun copilot--get-language-id ()
   "Get language ID of current buffer."

@@ -307,8 +307,10 @@ pending, invisible."
 
 (defun copilot-nes--handle-response (response expected-uri expected-version)
   "Process RESPONSE from a NES request.
-Only display the suggestion when the document version matches
-EXPECTED-VERSION and the URI matches EXPECTED-URI."
+Only display the suggestion when the URI matches EXPECTED-URI and the
+document version matches EXPECTED-VERSION, the version the request was
+sent at, and the buffer is still at that version: its positions are
+meaningless once the text has changed."
   (copilot--dbind (edits) response
     (when (and edits (sequencep edits) (> (length edits) 0))
       (let* ((edit (if (vectorp edits) (aref edits 0) (car edits))))
@@ -316,30 +318,48 @@ EXPECTED-VERSION and the URI matches EXPECTED-URI."
         (copilot--dbind (textDocument) edit
           (copilot--dbind (version (resp-version version)) textDocument
             (when (and (= resp-version expected-version)
+                       (= resp-version copilot--doc-version)
                        (string= (plist-get textDocument :uri) expected-uri))
               (copilot-nes--display edit))))))))
+
+(defvar-local copilot-nes--request-id nil
+  "Id of the last NES request sent, so that a newer one can cancel it.")
+
+(defun copilot-nes--cancel-request ()
+  "Cancel the NES request in flight, if any."
+  (when copilot-nes--request-id
+    (when (copilot--connection-alivep)
+      (jsonrpc-notify copilot--connection
+                      '$/cancelRequest
+                      (list :id copilot-nes--request-id)))
+    (setq copilot-nes--request-id nil)))
 
 (defun copilot-nes--request ()
   "Request a NES suggestion from the Copilot server."
   (interactive)
   (copilot-nes--clear)
+  ;; A request still in flight is for text that has changed since.
+  (copilot-nes--cancel-request)
   (when (copilot--connection-alivep)
     (let ((uri (copilot--get-uri))
           (version copilot--doc-version)
           (pos (copilot--lsp-pos)))
-      (copilot--async-request
-       'textDocument/copilotInlineEdit
-       (list :textDocument (list :uri uri :version version)
-             :position pos)
-       :success-fn
-       (lambda (response)
-         (copilot-nes--handle-response response uri version))
-       :error-fn
-       (lambda (err)
-         (copilot-nes--log "textDocument/copilotInlineEdit failed: %S" err))
-       :timeout-fn
-       (lambda ()
-         (copilot-nes--log "textDocument/copilotInlineEdit timed out"))))))
+      (setq copilot-nes--request-id
+            (copilot--async-request
+             'textDocument/copilotInlineEdit
+             (list :textDocument (list :uri uri :version version)
+                   :position pos)
+             :success-fn
+             (lambda (response)
+               (copilot-nes--handle-response response uri version))
+             :error-fn
+             (lambda (err)
+               (unless (eql (plist-get err :code) -32800) ; Request canceled
+                 (copilot-nes--log "textDocument/copilotInlineEdit failed: %S"
+                                   err)))
+             :timeout-fn
+             (lambda ()
+               (copilot-nes--log "textDocument/copilotInlineEdit timed out")))))))
 
 ;;
 ;; Accept

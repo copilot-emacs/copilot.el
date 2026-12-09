@@ -582,6 +582,48 @@ Return the resulting `user-error' message string."
           (expect (seq-contains-p copilot--opened-buffers (current-buffer))
                   :not :to-be-truthy)))))
 
+  (describe "copilot--track-changes-signal"
+    (before-each
+      (spy-on 'copilot--on-doc-focus)
+      (spy-on 'copilot--on-doc-close)
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc-notify))
+
+    (it "sends an edit as an incremental change"
+      (with-temp-buffer
+        (insert "hello world")
+        (copilot-mode 1)
+        (goto-char 6)
+        (insert ",")
+        (let ((copilot--connection t))
+          (copilot--track-changes-signal copilot--track-changes-id))
+        (let ((params (nth 2 (spy-calls-args-for 'jsonrpc-notify 0))))
+          (expect (aref (plist-get params :contentChanges) 0)
+                  :to-equal '(:range (:start (:line 0 :character 5)
+                                      :end (:line 0 :character 5))
+                              :text ",")))
+        (copilot-mode -1)))
+
+    (it "resends the whole text once track-changes loses track of the buffer"
+      (with-temp-buffer
+        (insert "hello world")
+        (copilot-mode 1)
+        (goto-char (point-max))
+        ;; An edit the change hooks never see, like one made through an
+        ;; indirect buffer, leaves track-changes out of sync.
+        (let ((inhibit-modification-hooks t))
+          (insert "!"))
+        (let ((copilot--connection t)
+              (track-changes-record-errors nil)
+              (inhibit-message t))
+          (copilot--track-changes-signal copilot--track-changes-id))
+        (expect 'jsonrpc-notify :to-have-been-called-times 1)
+        (let ((args (spy-calls-args-for 'jsonrpc-notify 0)))
+          (expect (nth 1 args) :to-equal 'textDocument/didChange)
+          (expect (aref (plist-get (nth 2 args) :contentChanges) 0)
+                  :to-equal '(:text "hello world!")))
+        (copilot-mode -1))))
+
   ;;
   ;; Predicates
   ;;

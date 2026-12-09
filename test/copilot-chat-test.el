@@ -23,7 +23,31 @@
 
   (describe "loading"
     (it "provides the copilot-chat feature"
-      (expect (featurep 'copilot-chat) :to-be-truthy)))
+      (expect (featurep 'copilot-chat) :to-be-truthy))
+
+    (it "autoloads the commands reachable before the chat is loaded"
+      ;; The README, the menu bar and `copilot-menu' point at these.
+      (let ((source (with-temp-buffer
+                      (insert-file-contents
+                       (locate-library "copilot-chat.el" t))
+                      (buffer-string))))
+        (expect (seq-remove
+                 (lambda (command)
+                   (string-match-p
+                    (format "^;;;###autoload\n(defun %s "
+                            (regexp-quote (symbol-name command)))
+                    source))
+                 '(copilot-chat-select-model
+                   copilot-chat-compact
+                   copilot-chat-list-mcp-tools
+                   copilot-chat-byok-add-key
+                   copilot-chat-byok-add-custom-provider
+                   copilot-chat-byok-add-model
+                   copilot-chat-byok-remove-model
+                   copilot-chat-byok-remove-key
+                   copilot-chat-byok-list-custom-providers
+                   copilot-chat-byok-list))
+                :to-equal nil))))
 
   ;;
   ;; Mode

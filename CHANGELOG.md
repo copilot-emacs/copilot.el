@@ -34,6 +34,7 @@
 - Drop a completion that arrives after point has moved or `copilot-mode` was turned off, instead of drawing it at the new position, where accepting it inserted text meant for another line. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Stop `copilot-next-completion` and `copilot-previous-completion` from mangling the buffer after you type part of a suggestion or accept it by word, by fetching the alternatives again instead of placing them with ranges from before the edit, which made `TAB` delete the wrong text. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Stop writing `copilot-completion-model` into your own `copilot-lsp-settings` when it has a `:github` `:copilot` section, where `customize-save-variable` could persist it and resetting the model to the default still sent the old one. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Send a new `copilot-completion-model` set with `setopt` or `customize` to the running server right away, as `copilot-lsp-settings` and `copilot-mcp-servers` already do, instead of only on the next restart. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

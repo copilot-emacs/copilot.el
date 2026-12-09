@@ -1164,7 +1164,22 @@ Return the resulting `user-error' message string."
       (let ((copilot--connection nil))
         (spy-on 'jsonrpc-notify)
         (copilot--lsp-settings-changed 'copilot-lsp-settings '(:new "value"))
-        (expect 'jsonrpc-notify :not :to-have-been-called))))
+        (expect 'jsonrpc-notify :not :to-have-been-called)))
+
+    (it "is how a customized completion model reaches a running server"
+      (let ((copilot-completion-model nil)
+            (copilot-lsp-settings nil)
+            (copilot-mcp-servers nil)
+            (copilot--connection t))
+        (spy-on 'copilot--connection-alivep :and-return-value t)
+        (spy-on 'jsonrpc-notify)
+        ;; What `setopt' and `customize-set-variable' call.
+        (funcall (or (get 'copilot-completion-model 'custom-set) #'set-default)
+                 'copilot-completion-model "gpt-4o")
+        (expect copilot-completion-model :to-equal "gpt-4o")
+        (expect (plist-get (nth 2 (spy-calls-args-for 'jsonrpc-notify 0))
+                           :settings)
+                :to-equal '(:github (:copilot (:selectedCompletionModel "gpt-4o")))))))
 
   ;;
   ;; Workspace root

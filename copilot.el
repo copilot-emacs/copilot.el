@@ -274,6 +274,7 @@ Exchange the URI with the correct URI of your organization."
 When nil, the server's default model is used.
 Use `M-x copilot-select-completion-model' to interactively choose
 from available models."
+  :set #'copilot--lsp-settings-changed
   :type '(choice (const :tag "Default" nil)
                  (string :tag "Model ID"))
   :group 'copilot

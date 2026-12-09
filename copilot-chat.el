@@ -2281,8 +2281,7 @@ altogether when no workspace can be resolved."
 
 (defun copilot-chat--register-tools ()
   "Register client tools with the server for agent mode."
-  (unless (copilot--connection-alivep)
-    (copilot--start-server))
+  (copilot--ensure-server)
   (let ((conn copilot--connection))
     (copilot--async-request
      'conversation/registerTools

@@ -1179,6 +1179,9 @@ on success, or an error/timeout message on failure."
   "Alist mapping minor mode names (with -mode removed) to copilot language ID's.")
 
 (defvar-local copilot--completion-cache nil)
+(defvar-local copilot--completion-cache-tick nil
+  "`buffer-chars-modified-tick' when `copilot--completion-cache' was filled.
+The cached items' ranges are only valid for the text of that moment.")
 (defvar-local copilot--completion-idx 0)
 
 (defvar-local copilot--completion-request-id nil
@@ -1458,7 +1461,12 @@ TRIGGER-KIND is 1 for invoked, 2 for automatic (default)."
   "Cycle completion with DIRECTION."
   (let* ((items copilot--completion-cache)
          (len (length items)))
-    (cond ((or (null items) (zerop len))
+    (cond ((not (eql copilot--completion-cache-tick
+                     (buffer-chars-modified-tick)))
+           ;; Text was typed or partially accepted since the items came
+           ;; in, so their ranges point at the wrong columns; ask again.
+           (funcall-interactively #'copilot-complete direction))
+          ((or (null items) (zerop len))
            (copilot--log 'warning "No completion is available."))
           ((= len 1)
            (copilot--log 'warning "Only one completion is available."))
@@ -2189,8 +2197,10 @@ since it was opened, which has to be reopened under the new one."
     (setq copilot--doc-uri nil)))
 
 ;;;###autoload
-(defun copilot-complete ()
-  "Complete at the current point."
+(defun copilot-complete (&optional cycle)
+  "Complete at the current point.
+Show the first suggestion, or with CYCLE 1 or -1 the one after or before
+it, as cycling to the server's new suggestions does."
   (interactive)
   (copilot--ensure-doc-open)
   (setq copilot--last-doc-version copilot--doc-version)
@@ -2212,9 +2222,14 @@ since it was opened, which has to be reopened under the new one."
                   (= request-point (point))
                   (eq request-mode copilot-mode))
          (let ((items (copilot--normalize-completion-response response)))
-           (setq copilot--completion-cache items)
+           (setq copilot--completion-cache items
+                 copilot--completion-cache-tick (buffer-chars-modified-tick))
            (if items
-               (copilot--show-completion (car items))
+               (progn
+                 (when (and cycle (cdr items))
+                   (setq copilot--completion-idx (mod cycle (length items))))
+                 (copilot--show-completion
+                  (nth copilot--completion-idx items)))
              (when called-interactively
                (copilot--log 'warning "No completion is available."))))))
      (if called-interactively 1 2))))

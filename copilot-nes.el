@@ -348,6 +348,11 @@ meaningless once the text has changed."
   ;; A request still in flight is for text that has changed since.
   (copilot-nes--cancel-request)
   (when (copilot--connection-alivep)
+    ;; A buffer isn't opened until it's shown, and a server restarted by
+    ;; another request hasn't seen it at all.  Without `copilot-mode'
+    ;; nothing would keep an opened document in sync.
+    (when copilot-mode
+      (copilot--ensure-doc-open))
     (let ((uri (copilot--get-uri))
           (version copilot--doc-version)
           (pos (save-restriction

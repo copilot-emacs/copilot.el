@@ -2207,22 +2207,21 @@ the buffer has not been registered yet.  Safe to call multiple times."
   ;; Restart a dead server first, so the checks below look at what the
   ;; new server has open rather than at what the dead one had.
   (copilot--ensure-server)
-  (when-let* ((root (copilot--workspace-root))
-              (root-uri (copilot--path-to-uri root)))
-    (unless (member root-uri copilot--workspace-folders)
-      (push root-uri copilot--workspace-folders)
-      (copilot--notify 'workspace/didChangeWorkspaceFolders
-                       (list :event
-                             (list :added (vector (list :uri root-uri
-                                                        :name (file-name-nondirectory
-                                                               (directory-file-name root))))
-                                   :removed [])))))
-  ;; Close a buffer opened under another URI before opening it under the
-  ;; current one, as the server knows it by the URI alone.
-  (unless (equal copilot--doc-uri (copilot--get-uri))
-    (copilot--on-doc-close))
-  (unless (seq-contains-p copilot--opened-buffers (current-buffer))
-    (add-to-list 'copilot--opened-buffers (current-buffer))
+  (unless (copilot--doc-opened-p)
+    (when-let* ((root (copilot--workspace-root))
+                (root-uri (copilot--path-to-uri root)))
+      (unless (member root-uri copilot--workspace-folders)
+        (push root-uri copilot--workspace-folders)
+        (copilot--notify 'workspace/didChangeWorkspaceFolders
+                         (list :event
+                               (list :added (vector (list :uri root-uri
+                                                          :name (file-name-nondirectory
+                                                                 (directory-file-name root))))
+                                     :removed [])))))
+    ;; Close a buffer opened under another URI before opening it under
+    ;; the current one, as the server knows it by the URI alone.
+    (copilot--on-doc-close)
+    (push (current-buffer) copilot--opened-buffers)
     (setq copilot--doc-uri (copilot--get-uri))
     (copilot--notify 'textDocument/didOpen
                      (list :textDocument (list :uri copilot--doc-uri

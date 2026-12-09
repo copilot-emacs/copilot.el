@@ -701,15 +701,67 @@ for text shown after it."
         (expect 'copilot-nes--display :not :to-have-been-called))))
 
   ;;
+  ;; Request
+  ;;
+
+  (describe "copilot-nes--request"
+    (before-each
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc--async-request-1 :and-return-value '(1)))
+
+    (it "records a failed request in the server log, not the echo area"
+      (with-temp-buffer
+        (insert "hello\n")
+        (copilot-nes--request)
+        (let ((error-fn (plist-get (nthcdr 3 (spy-calls-args-for
+                                              'jsonrpc--async-request-1 0))
+                                   :error-fn)))
+          (spy-on 'message)
+          (funcall error-fn '(:code -32601 :message "Unhandled method"))
+          (expect 'message :not :to-have-been-called)
+          (expect (with-current-buffer "*copilot-language-server-log*"
+                    (buffer-string))
+                  :to-match "copilotInlineEdit failed.*Unhandled method")
+          (kill-buffer "*copilot-language-server-log*"))))
+
+    (it "records a timeout in the server log, not the echo area"
+      (with-temp-buffer
+        (insert "hello\n")
+        (copilot-nes--request)
+        (let ((timeout-fn (plist-get (nthcdr 3 (spy-calls-args-for
+                                                'jsonrpc--async-request-1 0))
+                                     :timeout-fn)))
+          (spy-on 'message)
+          (funcall timeout-fn)
+          (expect 'message :not :to-have-been-called)
+          (expect (with-current-buffer "*copilot-language-server-log*"
+                    (buffer-string))
+                  :to-match "timed out")
+          (kill-buffer "*copilot-language-server-log*")))))
+
+  ;;
   ;; Server version check
   ;;
 
   (describe "copilot-nes--check-server-version"
+    (before-each
+      (setq copilot-nes--server-version-warned nil))
+
+    (after-each
+      (setq copilot-nes--server-version-warned nil))
+
     (it "warns when server version is too old"
       (spy-on 'copilot-installed-version :and-return-value "1.400.0")
       (spy-on 'display-warning)
       (copilot-nes--check-server-version)
       (expect 'display-warning :to-have-been-called))
+
+    (it "warns about an old server only once, not in every buffer"
+      (spy-on 'copilot-installed-version :and-return-value "1.400.0")
+      (spy-on 'display-warning)
+      (copilot-nes--check-server-version)
+      (copilot-nes--check-server-version)
+      (expect 'display-warning :to-have-been-called-times 1))
 
     (it "is silent when server version is sufficient"
       (spy-on 'copilot-installed-version :and-return-value "1.434.0")

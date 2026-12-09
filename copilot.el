@@ -932,18 +932,21 @@ Return nil when no servers are configured or encoding fails."
   "Return the effective LSP settings, including completion model and MCP."
   ;; `plist-put' below edits the nested plists in place, so copy them
   ;; all, or the model would be written into the user's own value.
-  (let ((settings (copy-tree copilot-lsp-settings)))
-    (when copilot-completion-model
+  (let ((settings (copy-tree copilot-lsp-settings))
+        (mcp (copilot--mcp-settings-json)))
+    (when (or copilot-completion-model mcp)
       (let* ((github (or (plist-get settings :github) '()))
              (copilot-section (or (plist-get github :copilot) '())))
-        (setq copilot-section (plist-put copilot-section :selectedCompletionModel copilot-completion-model))
+        (when copilot-completion-model
+          (setq copilot-section (plist-put copilot-section :selectedCompletionModel copilot-completion-model)))
+        ;; The server reads github.copilot.mcp as a JSON *string* (it
+        ;; checks the type and JSON-parses it), so this must stay a
+        ;; serialized string rather than a nested object like the other
+        ;; settings keys.
+        (when mcp
+          (setq copilot-section (plist-put copilot-section :mcp mcp)))
         (setq github (plist-put github :copilot copilot-section))
         (setq settings (plist-put settings :github github))))
-    ;; The server reads :mcp as a JSON *string* (it checks the type and
-    ;; JSON-parses it), so this must stay a serialized string rather than
-    ;; a nested object like the other settings keys.
-    (when-let* ((mcp (copilot--mcp-settings-json)))
-      (setq settings (plist-put settings :mcp mcp)))
     settings))
 
 (defun copilot--notify-settings ()

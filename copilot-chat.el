@@ -835,25 +835,27 @@ reply or an error) is ignored."
         copilot-chat--reply-chunks nil
         copilot-chat--turn-start-time nil))
 
-(defun copilot-chat--handle-request-error (err label)
-  "Handle error ERR from a chat request identified by LABEL.
-Resets streaming state, displays the error in the chat buffer,
-and cleans up active tokens."
+(defun copilot-chat--handle-request-error (err label chat-buf token)
+  "Handle error ERR from the chat request LABEL for turn TOKEN in CHAT-BUF.
+Unregister the turn and, unless it has since been stopped, reset or
+superseded, or CHAT-BUF killed, reset its streaming state and display
+the error in CHAT-BUF.  A late error must never touch whichever chat
+buffer happens to be current now."
   (copilot--log 'error "Chat %s failed: %S" label err)
-  (when-let* ((buf (get-buffer copilot-chat--buffer-name)))
-    (when (buffer-live-p buf)
-      (with-current-buffer buf
-        (copilot-chat--end-streaming)
-        (copilot-chat--remove-active-tokens buf)
-        ;; A failed retry keeps the original exchange in place.
-        (copilot-chat--finish-retry nil)
-        ;; A failed turn never reaches the end-progress that would
-        ;; clear the capture state; without this the busy guards would
-        ;; wedge the chat closed for good.
-        (setq copilot-chat--current-request nil
-              copilot-chat--reply-chunks nil
-              copilot-chat--turn-start-time nil))))
-  (copilot-chat--insert-error (format "%s" err)))
+  (setq copilot-chat--active-buffers
+        (assoc-delete-all token copilot-chat--active-buffers))
+  (when (copilot-chat--live-turn-p chat-buf token)
+    (with-current-buffer chat-buf
+      (copilot-chat--end-streaming)
+      ;; A failed retry keeps the original exchange in place.
+      (copilot-chat--finish-retry nil)
+      ;; A failed turn never reaches the end-progress that would
+      ;; clear the capture state; without this the busy guards would
+      ;; wedge the chat closed for good.
+      (setq copilot-chat--current-request nil
+            copilot-chat--reply-chunks nil
+            copilot-chat--turn-start-time nil))
+    (copilot-chat--insert-error (format "%s" err) chat-buf)))
 
 ;;
 ;; Progress notification handler
@@ -2153,9 +2155,10 @@ description and PR link) in the coding agent buffer."
                                    (setq copilot--line-bias bias)))
           doc)))))
 
-(defun copilot-chat--insert-error (error-msg)
-  "Insert ERROR-MSG into the chat buffer with error styling."
-  (when-let* ((buf (get-buffer copilot-chat--buffer-name)))
+(defun copilot-chat--insert-error (error-msg &optional buffer)
+  "Insert ERROR-MSG into the chat BUFFER with error styling.
+BUFFER defaults to the chat buffer."
+  (when-let* ((buf (or buffer (get-buffer copilot-chat--buffer-name))))
     (with-current-buffer buf
       (let ((inhibit-read-only t))
         (goto-char (point-max))
@@ -2331,7 +2334,8 @@ of MESSAGE, so the new conversation picks up the saved context."
                                                       chat-buf)))
                                 (copilot-chat--destroy-one-shot id)))))
             :error-fn (lambda (err)
-                        (copilot-chat--handle-request-error err "create"))
+                        (copilot-chat--handle-request-error
+                         err "create" chat-buf token))
             ;; The server replies only once the whole turn is done, which
             ;; can take minutes; a timeout would drop the reply and with
             ;; it the conversation id.
@@ -2373,17 +2377,19 @@ of MESSAGE, so the new conversation picks up the saved context."
                                  (setq copilot-chat--current-turn-id
                                        (plist-get result :turnId)))))
                :error-fn (lambda (err)
-                           (copilot-chat--handle-request-error err "turn"))
+                           (copilot-chat--handle-request-error
+                            err "turn" chat-buf token))
                ;; As with `conversation/create', the reply waits for the
                ;; whole turn.
                :timeout nil))))))
 
-(defun copilot-chat--destroy ()
-  "Destroy the current conversation."
+(defun copilot-chat--destroy (&optional buffer)
+  "Destroy the conversation of the chat BUFFER.
+BUFFER defaults to the chat buffer."
   ;; Pending tool-input edits belong to the conversation being torn down;
   ;; never let one leak into the next.
   (setq copilot-chat--tool-edits nil)
-  (let ((chat-buf (get-buffer copilot-chat--buffer-name)))
+  (let ((chat-buf (or buffer (get-buffer copilot-chat--buffer-name))))
     (when (and chat-buf (buffer-live-p chat-buf))
       (with-current-buffer chat-buf
         ;; A turn still in flight would keep streaming into the chat, and
@@ -2398,6 +2404,17 @@ of MESSAGE, so the new conversation picks up the saved context."
           (setq copilot-chat--conversation-id nil)
           (setq copilot-chat--current-turn-id nil)
           (setq copilot-chat--follow-up nil))))))
+
+(defun copilot-chat--kill-buffer-hook ()
+  "Stop the server working for the chat buffer being killed.
+Its turn in flight would otherwise keep running and asking for tool
+confirmations on behalf of a chat that is gone, so cancel it, and
+destroy the conversation.  Errors are only logged: they must never keep
+the buffer from being killed."
+  (condition-case err
+      (copilot-chat--destroy (current-buffer))
+    (error
+     (copilot--log 'error "Could not stop the killed chat's turn: %S" err))))
 
 (defun copilot-chat--destroy-one-shot (conversation-id)
   "Destroy the one-shot conversation CONVERSATION-ID, if any.
@@ -3906,7 +3923,8 @@ In either case basic font-lock is used when the backing library is
 unavailable.
 
 \\{copilot-chat-mode-map}"
-  (copilot-chat--setup-mode))
+  (copilot-chat--setup-mode)
+  (add-hook 'kill-buffer-hook #'copilot-chat--kill-buffer-hook nil t))
 
 ;;
 ;; Interactive commands

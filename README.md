@@ -498,7 +498,7 @@ Setting it from your Emacs config with `(setenv "NODE_EXTRA_CA_CERTS" "...")` wo
 
 ### Handling server messages
 
-`copilot-on-request` registers a handler for incoming JSON-RPC requests from the language server. Return a JSON-serializable value as the result, or call `jsonrpc-error` for errors. [Read more](https://www.gnu.org/software/emacs/manual/html_node/elisp/JSONRPC-Overview.html).
+`copilot-on-request` registers a handler for incoming JSON-RPC requests from the language server. Return a JSON-serializable value as the result, or call `jsonrpc-error` for errors. [Read more](https://www.gnu.org/software/emacs/manual/html_node/elisp/JSONRPC-Overview.html). Each method has a single handler, so registering one for a method copilot.el already handles replaces the built-in one. The example below does that for `window/showMessageRequest`: instead of picking one of the message's actions with `completing-read`, you just get a desktop notification.
 
 ```elisp
 ;; Display desktop notification if Emacs is built with D-Bus
@@ -613,8 +613,8 @@ A few commonly tweaked variables:
 - **`copilot-lsp-server-version`** — Pin a specific [@github/copilot-language-server][] version (`nil` means latest).
 - **`copilot-enable-predicates`** / **`copilot-disable-predicates`** — Control when `copilot-mode` requests completions.
 - **`copilot-enable-display-predicates`** / **`copilot-disable-display-predicates`** — Control when completions are shown.
-- **`copilot-clear-overlay-ignore-commands`** — Commands that won't dismiss the overlay.
-- **`copilot-indentation-alist`** — Override indentation width per major mode.
+- **`copilot-clear-overlay-ignore-commands`** — Commands that won't dismiss the overlay. Its counterpart, `copilot-clear-overlay-on-commands`, lists commands that dismiss it before they run, so display-based motions behave as usual (default `(beginning-of-visual-line)`).
+- **`copilot-indentation-alist`** — Override indentation width per major mode. When copilot.el can't infer an offset for a mode, it falls back to `tab-width` and warns once per buffer; `copilot-indent-offset-warning-disable` turns the warning off.
 - **`copilot-enable-parentheses-balancer`** — Post-process completions to balance parentheses in Lisp modes (default `t`). Set to `nil` to use raw server completions.
 
 ## Protocol Support

@@ -341,7 +341,9 @@ faces; the underlying `header-line' face still applies on its own."
   "Current conversation UUID.")
 
 (defvar-local copilot-chat--current-turn-id nil
-  "Turn ID currently being streamed.")
+  "Server id of the turn answering `copilot-chat--last-request', or nil.
+Cleared when a request is sent and set once the server names its turn,
+so it never points at an older turn than the last one asked for.")
 
 (defvar-local copilot-chat--last-request nil
   "Text of the most recently sent request, kept for `copilot-chat-retry'.
@@ -2250,6 +2252,7 @@ of MESSAGE, so the new conversation picks up the saved context."
       (setq copilot-chat--work-done-token token)
       (setq copilot-chat--current-request message
             copilot-chat--last-request message
+            copilot-chat--current-turn-id nil
             copilot-chat--reply-chunks nil)
       (setq restored copilot-chat--restored-turns)
       (push (cons token (current-buffer)) copilot-chat--active-buffers))
@@ -2296,8 +2299,11 @@ of MESSAGE, so the new conversation picks up the saved context."
         (chat-buf (get-buffer copilot-chat--buffer-name)))
     (with-current-buffer chat-buf
       (setq copilot-chat--work-done-token token)
+      ;; Forget the previous turn's id: until the server names this
+      ;; one, retry and rating must not act on an older turn.
       (setq copilot-chat--current-request message
             copilot-chat--last-request message
+            copilot-chat--current-turn-id nil
             copilot-chat--reply-chunks nil)
       (push (cons token chat-buf) copilot-chat--active-buffers)
       (let ((conv-id copilot-chat--conversation-id)

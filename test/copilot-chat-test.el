@@ -3291,7 +3291,37 @@
                         (buffer-string))
                       :to-equal "test content"))
           (when (file-exists-p tmp-file)
-            (delete-file tmp-file))))))
+            (delete-file tmp-file)))))
+
+    (it "refuses to overwrite an existing file"
+      (spy-on 'copilot-chat--insert-tool-status)
+      (let ((tmp-file (make-temp-file "copilot-test-" nil nil "original\n")))
+        (unwind-protect
+            (let ((result (copilot-chat--execute-create-file
+                           (list :filePath tmp-file :content "model content"))))
+              (expect (plist-get result :status) :to-equal "error")
+              (expect (plist-get (aref (plist-get result :content) 0) :value)
+                      :to-match "insert_edit_into_file")
+              (expect (with-temp-buffer
+                        (insert-file-contents tmp-file)
+                        (buffer-string))
+                      :to-equal "original\n"))
+          (delete-file tmp-file))))
+
+    (it "refuses a relative path"
+      ;; It would resolve against whatever `default-directory' the
+      ;; request happens to be handled in.
+      (spy-on 'copilot-chat--insert-tool-status)
+      (let* ((dir (make-temp-file "copilot-test-" t))
+             (default-directory (file-name-as-directory dir)))
+        (unwind-protect
+            (let ((result (copilot-chat--execute-create-file
+                           (list :filePath "src/new.el" :content "x"))))
+              (expect (plist-get result :status) :to-equal "error")
+              (expect (plist-get (aref (plist-get result :content) 0) :value)
+                      :to-match "absolute")
+              (expect (file-exists-p (expand-file-name "src" dir)) :to-be nil))
+          (delete-directory dir t)))))
 
   (describe "copilot-chat--execute-get-errors"
     (it "reports files not open in editor"

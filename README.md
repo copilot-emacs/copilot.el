@@ -269,9 +269,9 @@ Attach extra context for the next message with `copilot-chat-add-file-reference`
 
 `copilot-chat-retry` regenerates the last answer: it deletes the dead turn on the server and re-sends the request. The original exchange stays put until the new answer arrives and then is replaced, so the buffer ends up with a single clean exchange, and a failed regenerate leaves the original untouched. `copilot-chat-rate-response` (and the `copilot-chat-thumbs-up` / `copilot-chat-thumbs-down` shortcuts) sends good/bad feedback about the current response to GitHub; it is telemetry only and has no local effect.
 
-The chat buffer's header line shows at a glance which mode is active (Agent, InlineAgent, Ask, or a selected custom mode), which model answers, and for an agent-kind mode how many tools are available. Set `copilot-chat-show-status-header` to `nil` to hide it; the setting is read when the chat buffer is created, so it takes effect for new chat buffers.
+The chat buffer's header line shows at a glance which mode is active (Agent, Ask, or a selected custom mode), which model answers, and for an agent-kind mode how many tools are available. Set `copilot-chat-show-status-header` to `nil` to hide it; the setting is read when the chat buffer is created, so it takes effect for new chat buffers.
 
-Beyond the `copilot-chat-use-agent-mode` toggle (which flips between plain Agent and Ask), `M-x copilot-chat-select-mode` lets you pick any mode the server reports: the built-in `Ask`, `Agent`, and `InlineAgent`, plus any custom project modes. `InlineAgent` is an agent-kind mode with a restricted tool set aimed at inline editing, so tool-call confirmation, tool registration, and the tool count in the header apply to it just as they do to `Agent`. The choice applies from your next message on, in the current conversation too, since the mode is sent with every turn; until you pick one, `copilot-chat-use-agent-mode` still decides between Agent and Ask.
+Beyond the `copilot-chat-use-agent-mode` toggle (which flips between plain Agent and Ask), `M-x copilot-chat-select-mode` lets you pick any mode the server reports: the built-in `Ask` and `Agent`, plus any custom project modes. Tool-call confirmation, tool registration, and the tool count in the header apply to every agent-kind mode, not just `Agent`. The choice applies from your next message on, in the current conversation too, since the mode is sent with every turn; until you pick one, `copilot-chat-use-agent-mode` still decides between Agent and Ask.
 
 While a reply is being prepared, a small animated indicator is shown under the `Copilot:` label so the wait before the first streamed chunk no longer looks dead; it disappears as soon as the reply starts (or the turn ends, is cancelled, or errors). Set `copilot-chat-show-thinking-indicator` to `nil` to turn it off. While a reply streams the chat window follows the new output only when it is already at the bottom, so you can scroll up to re-read an earlier part of a long response without the stream yanking you back down.
 
@@ -549,7 +549,7 @@ releases are not installable) the rest of copilot.el works as usual and
 | `copilot-list-code-references` | Show suggestions that matched public code |
 | `copilot-select-completion-model` | Choose which model to use for completions |
 | `copilot-chat-select-model` | Choose which model to use for chat |
-| `copilot-chat-select-mode` | Choose the chat mode (Ask, Agent, InlineAgent, ...) |
+| `copilot-chat-select-mode` | Choose the chat mode (Ask, Agent, custom modes) |
 | `copilot-chat-byok-add-key` | Save your own API key for a model provider (BYOK) |
 | `copilot-chat-byok-add-custom-provider` | Register a custom OpenAI-compatible BYOK endpoint |
 | `copilot-chat-byok-add-model` | Register a BYOK model to use in chat |

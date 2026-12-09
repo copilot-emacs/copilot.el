@@ -6261,6 +6261,74 @@
                         :to-be nil)))
           (kill-buffer buf))))
 
+    (it "never deletes the previous turn when the last one failed early"
+      ;; Turn A succeeded; turn B failed before the server named it.  The
+      ;; dead turn is B, so A (still a good part of the conversation)
+      ;; must survive the retry.
+      (let ((buf (get-buffer-create copilot-chat--buffer-name))
+            (captured nil))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--conversation-id "conv-1"
+                      copilot-chat--current-turn-id "turn-a"
+                      copilot-chat--last-request "qa"
+                      copilot-chat--turns '(("qa" . "aa"))))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'copilot-chat--default-model :and-return-value nil)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn method params &rest args)
+                        (push (list method params args) captured)
+                        (cons nil nil)))
+              (with-current-buffer buf
+                (copilot-chat--send-turn "qb"))
+              (funcall (plist-get (nth 2 (assq 'conversation/turn captured))
+                                  :error-fn)
+                       '(:code -32603 :message "boom"))
+              (setq captured nil)
+              (with-current-buffer buf (copilot-chat-retry))
+              (expect (memq 'conversation/turnDelete (mapcar #'car captured))
+                      :to-be nil)
+              (expect (plist-get (nth 1 (assq 'conversation/turn captured))
+                                 :message)
+                      :to-equal "qb"))
+          (kill-buffer buf))))
+
+    (it "deletes the stopped turn, not the one before it"
+      (let ((buf (get-buffer-create copilot-chat--buffer-name))
+            (captured nil))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--conversation-id "conv-1"
+                      copilot-chat--current-turn-id "turn-a"
+                      copilot-chat--last-request "qa"
+                      copilot-chat--turns '(("qa" . "aa"))))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'copilot-chat--default-model :and-return-value nil)
+              (spy-on 'jsonrpc-notify)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn method params &rest args)
+                        (push (list method params args) captured)
+                        (cons 7 nil)))
+              (with-current-buffer buf
+                (copilot-chat--send-turn "qb")
+                (copilot-chat--handle-progress
+                 (list :token copilot-chat--work-done-token
+                       :value '(:kind "begin" :conversationId "conv-1"
+                                      :turnId "turn-b")))
+                (copilot-chat-stop))
+              (setq captured nil)
+              (with-current-buffer buf (copilot-chat-retry))
+              (expect (plist-get (nth 1 (assq 'conversation/turnDelete captured))
+                                 :turnId)
+                      :to-equal "turn-b"))
+          (kill-buffer buf))))
+
     (it "pre-fills the request for editing with a prefix argument"
       (let ((buf (get-buffer-create "*copilot-chat-test-retry-edit*")))
         (unwind-protect

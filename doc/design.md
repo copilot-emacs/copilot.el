@@ -3,12 +3,12 @@
 ## Overview
 
 copilot.el is an Emacs client for [GitHub Copilot](https://github.com/features/copilot). It
-communicates with `@github/copilot-language-server` — a Node.js process that
-speaks a superset of the Language Server Protocol (LSP) over JSON-RPC. The
-server handles authentication, model inference, telemetry, and all
-Copilot-specific logic; copilot.el is responsible for editor integration:
-document synchronization, displaying completions as overlays, and exposing
-interactive commands.
+communicates with `@github/copilot-language-server`, a separate process (run by
+Node.js or as a native binary) that speaks a superset of the Language Server
+Protocol (LSP) over JSON-RPC. The server handles authentication, model
+inference, telemetry, and all Copilot-specific logic; copilot.el is responsible
+for editor integration: document synchronization, displaying completions as
+overlays, and exposing interactive commands.
 
 ## Architecture
 
@@ -23,10 +23,11 @@ The package is split into five files, each with a clear responsibility:
 | `copilot-menu.el` | Transient menu (`copilot-menu`) tying the interactive commands together |
 
 `copilot-chat.el` and `copilot-nes.el` depend on the core for the server
-connection and the handler registries, but they are otherwise self-contained
-modules that can be enabled or disabled independently. `copilot-balancer.el` is
-fully standalone — it uses only Emacs built-ins (`parse-partial-sexp`, syntax
-tables) and has no dependency on JSON-RPC or any other copilot infrastructure.
+connection, and chat also hooks into the core's handler registries. Chat works
+on its own, while NES relies on `copilot-mode` to start the server and keep the
+buffer in sync. `copilot-balancer.el` is fully standalone: it uses only Emacs
+built-ins (`parse-partial-sexp`, syntax tables) and has no dependency on
+JSON-RPC or any other copilot infrastructure.
 
 ## Single global server
 
@@ -114,9 +115,10 @@ windowing strategy centered around point.
 
 The inline completion flow has several stages:
 
-1. **Trigger.** After each command, `copilot--post-command` checks a set of
-   enable/disable predicates. If they pass, it schedules `copilot-complete` via
-   an idle timer (configurable with `copilot-idle-delay`).
+1. **Trigger.** After each command, `copilot--post-command` clears the overlay
+   and restarts an idle timer (`copilot-idle-delay`, where `nil` turns automatic
+   completion off). When the timer fires, the enable/disable predicates decide
+   whether `copilot-complete` runs.
 
 2. **Request.** `copilot--get-completion` sends a
    `textDocument/inlineCompletion` request with the document URI, cursor
@@ -158,34 +160,62 @@ code) can use to react to server messages:
   notification method. Multiple handlers per method are allowed. Handlers
   receive the message params and return nothing.
 
-Both `copilot-chat.el` and `copilot-nes.el` use these registries to hook into
-the server's message stream without modifying the core dispatcher.
+`copilot-chat.el` uses these registries to hook into the server's message
+stream without modifying the core dispatcher. `copilot-nes.el` registers no
+handlers, since everything it needs comes back in the response to its request.
 
-Built-in handlers cover `window/showMessageRequest`,
-`window/showDocument`, `window/logMessage`, `didChangeStatus`,
-`$/progress`, `PanelSolution`, and `PanelSolutionsDone`.
+The core handles the `window/showMessageRequest` and `window/showDocument`
+requests, and the `window/logMessage`, `didChangeStatus`, `$/progress`,
+`PanelSolution`, `PanelSolutionsDone`, `copilot/quotaChange`,
+`copilot/quotaWarning`, and `copilot/ipCodeCitation` notifications. Since a
+request method has a single handler, registering one for a built-in request
+replaces it.
 
 ## Chat and Next Edit Suggestions
 
-Chat and NES are self-contained modules that layer on top of the core's server
-connection and handler infrastructure.
+Chat and NES are separate modules layered on top of the core's server
+connection.
 
-**Chat** (`copilot-chat.el`) manages conversations through three JSON-RPC
-methods: `conversation/create`, `conversation/turn`, and
-`conversation/destroy`. Responses stream in via `$/progress` notifications
-keyed by a work-done token. The module registers a `conversation/context`
-request handler so the server can pull editor context (current file, cursor
-position, source text) during a conversation. The chat UI lives in a dedicated
-`*copilot-chat*` buffer using a custom major mode.
+**Chat** (`copilot-chat.el`) manages conversations with `conversation/create`,
+`conversation/turn`, and `conversation/destroy`. The model, chat mode,
+workspace folders, and pending references go out with every turn, not just with
+`create`, so switching the model or the mode mid-conversation affects the next
+message. Smaller methods cover the rest of the conversation lifecycle:
+`conversation/turnDelete` (regenerating an answer), `conversation/rating`,
+`conversation/compress`, `conversation/templates` (slash commands),
+`conversation/modes`, and `conversation/registerTools` (copilot.el's own
+agent-mode tools). Responses stream in via `$/progress` notifications keyed by
+a work-done token.
+
+The server also calls back into the editor, and the module registers handlers
+for those requests: `conversation/context` (current file, cursor position,
+source text), `conversation/invokeClientToolConfirmation` and
+`conversation/invokeClientTool` (agent-mode tool calls), `workspace/findFiles`,
+`workspace/findTextInFiles`, `workspace/readFile`, `workspace/readDirectory`,
+and `copilot/watchedFiles` (workspace search and file access; the searches run
+ripgrep), and `copilot/codingAgentMessage` (cloud coding agent updates). It
+also listens for `copilot/mcpTools` to track MCP server status. Code review,
+commit messages, and BYOK go through methods of their own (see the protocol
+tables in the README). The chat UI lives in a dedicated `*copilot-chat*` buffer
+using a custom major mode, `copilot-chat-mode`.
 
 **Next Edit Suggestions** (`copilot-nes.el`) predicts edits based on recent
-editing history. It sends `textDocument/copilotInlineEdit` requests on an idle
-timer and displays the suggested edit as a pair of overlays — one showing
-deleted text with strikethrough, another showing inserted text. Unlike inline
-completions (which only insert at point), NES edits can modify or delete text
-anywhere in the file. Acceptance is a two-step process: the first TAB press
-jumps to the edit location, the second applies it.
+editing history. After each buffer change it schedules a
+`textDocument/copilotInlineEdit` request on an idle timer
+(`copilot-nes-idle-delay`). The suggested edit is compared with the text it
+replaces and drawn as hunks covering only what changes: one per changed line
+when the old and new text have the same number of lines, otherwise a single
+hunk with the shared prefix and suffix trimmed off. A hunk shows deleted text
+with a strikethrough overlay and inserted text with an `after-string` overlay.
+Unlike inline completions (which only insert at point), NES edits can modify or
+delete text anywhere in the file. TAB applies the whole edit at once when point
+is within a line of where it starts; from further away the first TAB jumps
+there and the second applies it. A pending suggestion is dropped on the next
+buffer change, after a few cursor moves, or when point strays too far from it.
 
-Both modules can be enabled or disabled independently via their respective minor
-modes (`copilot-chat` for ad-hoc use, `copilot-nes-mode` as a persistent minor
-mode), and neither interferes with the core inline completion flow.
+Chat is a set of commands (`copilot-chat` and friends) that start the server on
+demand, so it needs nothing else enabled. NES is a minor mode,
+`copilot-nes-mode`, that only works alongside `copilot-mode` in the same
+buffer. While a NES suggestion is pending, `copilot-mode` completions are
+hidden (NES adds a predicate to `copilot-disable-display-predicates`);
+otherwise neither module touches the inline completion flow.

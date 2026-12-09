@@ -5883,6 +5883,24 @@
         (expect copilot-chat-auto-approve-tools
                 :to-equal '("get_errors" "copilot.read_file"))))
 
+    (it "clears a selected chat mode when it sets agent mode"
+      ;; A mode picked with `copilot-chat-select-mode' wins over
+      ;; `copilot-chat-use-agent-mode', so the preset would be ignored.
+      (let ((copilot-chat-use-agent-mode nil)
+            (copilot-chat--mode '(:id "ask" :name "Ask" :kind "Ask"
+                                  :isBuiltIn t)))
+        (copilot-chat-apply-preset "agent")
+        (expect copilot-chat--mode :to-be nil)
+        (expect (plist-get (copilot-chat--effective-mode) :kind)
+                :to-equal "Agent")))
+
+    (it "keeps a selected chat mode when the preset has no agent mode"
+      (let* ((mode '(:id "plan" :name "Plan" :kind "Agent"))
+             (copilot-chat--mode mode)
+             (copilot-chat-presets '(("model-only" . (:model "gpt-4o")))))
+        (copilot-chat-apply-preset "model-only")
+        (expect copilot-chat--mode :to-be mode)))
+
     (it "resets the resolved-model cache when it sets the model"
       (let ((copilot-chat-model nil)
             (copilot-chat--model-resolved t))

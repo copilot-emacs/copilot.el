@@ -4555,7 +4555,8 @@ remove Azure entries with `copilot-chat-byok-remove-model' instead."
   "Apply the Copilot Chat preset named NAME from `copilot-chat-presets'.
 A preset is a plist of settings; each present key sets its variable
 \(`:model' sets `copilot-chat-model', `:agent-mode' sets
-`copilot-chat-use-agent-mode', `:auto-approve-tools' sets
+`copilot-chat-use-agent-mode' and clears any mode chosen with
+`copilot-chat-select-mode', `:auto-approve-tools' sets
 `copilot-chat-auto-approve-tools'), and any key the preset omits is
 left untouched.
 
@@ -4596,7 +4597,10 @@ keys and an example."
               copilot-chat--model-resolved nil)
         (push (format "model %s" (or copilot-chat-model "default")) changes))
       (when (plist-member preset :agent-mode)
-        (setq copilot-chat-use-agent-mode (plist-get preset :agent-mode))
+        ;; A mode chosen with `copilot-chat-select-mode' would win over
+        ;; the boolean, as in `copilot-menu-toggle-agent-mode'.
+        (setq copilot-chat--mode nil
+              copilot-chat-use-agent-mode (plist-get preset :agent-mode))
         (push (format "agent mode %s"
                       (if copilot-chat-use-agent-mode "on" "off"))
               changes))

@@ -2671,8 +2671,14 @@ The context points at the current file with the region's range."
   (interactive "r")
   (unless buffer-file-name
     (user-error "Buffer is not visiting a file"))
-  (let ((sel (list :start (copilot--lsp-pos start)
-                   :end (copilot--lsp-pos end))))
+  (let ((sel (save-restriction
+               ;; The range points into the file, so count from its
+               ;; start: not from the narrowing, nor from the window of
+               ;; it `copilot-mode' sent (`copilot--line-bias').
+               (widen)
+               (let ((copilot--line-bias 1))
+                 (list :start (copilot--lsp-pos start)
+                       :end (copilot--lsp-pos end))))))
     (copilot-chat--add-reference
      (list :type "file"
            :uri (copilot--path-to-uri buffer-file-name)

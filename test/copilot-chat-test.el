@@ -3894,6 +3894,32 @@
           (with-current-buffer src (set-buffer-modified-p nil))
           (kill-buffer src))))
 
+    (it "counts region reference lines from the start of the file"
+      ;; Neither the narrowing nor `copilot-mode''s line bias applies to
+      ;; a range into the file.
+      (spy-on 'message)
+      (let ((src (get-buffer-create "*copilot-ref-src*")))
+        (unwind-protect
+            (with-current-buffer src
+              (setq buffer-file-name "/tmp/ref-src.el")
+              (dotimes (i 20) (insert (format "line %d\n" (1+ i))))
+              (setq-local copilot--line-bias 5)
+              (goto-char (point-min))
+              (forward-line 10)
+              ;; Narrow to file lines 11-20, starting mid-line.
+              (narrow-to-region (+ (point) 2) (point-max))
+              (goto-char (point-min))
+              (forward-line 2)
+              ;; Select from the narrowing's start to file line 13.
+              (copilot-chat-add-region-reference (point-min) (point))
+              (with-current-buffer copilot-chat--buffer-name
+                (expect (plist-get (car copilot-chat--references) :selection)
+                        :to-equal '(:start (:line 10 :character 2)
+                                    :end (:line 12 :character 0))))
+              (expect copilot--line-bias :to-equal 5))
+          (with-current-buffer src (set-buffer-modified-p nil))
+          (kill-buffer src))))
+
     (it "errors on a region reference outside a file"
       (with-temp-buffer
         (insert "x")

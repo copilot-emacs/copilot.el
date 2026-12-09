@@ -1586,21 +1586,27 @@ Each request METHOD can have only one HANDLER."
     (dolist (handler handlers)
       (funcall handler msg))))
 
+(defconst copilot--server-log-buffer-name "*copilot-language-server-log*"
+  "Name of the buffer that collects the language server's log messages.")
+
+(defun copilot--server-log (text face)
+  "Append the line TEXT, in FACE, to the language server log buffer."
+  (with-current-buffer (get-buffer-create copilot--server-log-buffer-name)
+    (save-excursion
+      (goto-char (point-max))
+      (insert (propertize (concat text "\n") 'face face)))))
+
 (copilot-on-notification
  'window/logMessage
  (lambda (msg)
    (copilot--dbind (((:type log-level)) ((:message log-msg))) msg
-     (with-current-buffer (get-buffer-create "*copilot-language-server-log*")
-       (save-excursion
-         (goto-char (point-max))
-         ;; Info (3) is left unstyled: the server logs request outcomes
-         ;; there, failures such as a 402 included, so painting it green
-         ;; made those look like successes.
-         (insert (propertize (concat log-msg "\n")
-                             'face (pcase log-level
-                                     (4 'shadow)
-                                     (2 'warning)
-                                     (1 'error)))))))))
+     ;; Info (3) is left unstyled: the server logs request outcomes
+     ;; there, failures such as a 402 included, so painting it green
+     ;; made those look like successes.
+     (copilot--server-log log-msg (pcase log-level
+                                    (4 'shadow)
+                                    (2 'warning)
+                                    (1 'error))))))
 
 (copilot-on-notification
  'PanelSolution

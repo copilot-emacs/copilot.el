@@ -93,7 +93,7 @@ the boolean)."
 (defun copilot-menu-open-log ()
   "Open the Copilot language server log buffer."
   (interactive)
-  (let ((buffer (get-buffer "*copilot-language-server-log*")))
+  (let ((buffer (get-buffer copilot--server-log-buffer-name)))
     (if buffer
         (pop-to-buffer buffer)
       (user-error "Copilot: No server log buffer yet"))))

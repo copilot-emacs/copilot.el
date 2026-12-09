@@ -15,6 +15,7 @@
 - Fix `copilot-install-server-native` (which `copilot-install-server` falls back to without npm) failing with "Native binary not found" for every language server since 1.365.0, which moved the binaries out of the main npm package into a package per platform such as `@github/copilot-language-server-darwin-arm64`. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Recognize Apple Silicon in the native installer on Emacs 27, whose `system-configuration` reads `arm-apple-darwin` rather than `aarch64-apple-darwin` and was rejected as an unsupported architecture. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Autoload `copilot-login`, `copilot-logout`, `copilot-diagnose`, `copilot-select-completion-model`, `copilot-quota`, `copilot-list-code-references` and `copilot-panel-complete`, so `M-x` finds them before anything else has loaded copilot.el. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Report accepted next edit suggestions to the server as a `workspace/executeCommand` request rather than a notification, which the server silently dropped. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

@@ -24,6 +24,7 @@
 - Leave a Lisp completion that ends inside a string or comment alone instead of balancing it, which stripped closing parens that were part of the text (a comment ending in `(see foo)` lost its `)`) and appended closers to an unfinished docstring or comment. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Send the current file as context when a chat conversation starts: the server asks for it in a request that is handled in a scratch buffer, where the file chat was invoked from could not be found, so every conversation went out without it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Stop chat turns from resetting `copilot-mode`'s position bookkeeping in files larger than `copilot-max-char`, which made the next edit in that file reach the server at the wrong line. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Stop agent turns from hanging when a tool reply carries text that is not valid UTF-8, such as nearly any page from `fetch_web_page` (now decoded by its charset) or Latin-1 output from `run_in_terminal`, `workspace/readFile` and workspace search; the reply failed to serialize and was never sent, and undecodable bytes now go out as U+FFFD. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

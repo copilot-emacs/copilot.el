@@ -1022,6 +1022,7 @@ You can change the installed version with `M-x copilot-reinstall-server` or remo
 ;; login / logout
 ;;
 
+;;;###autoload
 (defun copilot-login ()
   "Login to Copilot."
   (interactive)
@@ -1068,6 +1069,7 @@ firewall, see the README \"Network proxy\" section (configure \
     (copilot--dbind (user) (copilot--request 'checkStatus nil)
       (copilot--log 'info "Authenticated as GitHub user %s." user))))
 
+;;;###autoload
 (defun copilot-logout ()
   "Logout from Copilot."
   (interactive)
@@ -1078,6 +1080,7 @@ firewall, see the README \"Network proxy\" section (configure \
 ;; diagnose
 ;;
 
+;;;###autoload
 (defun copilot-diagnose ()
   "Restart the Copilot server and send a test completion request.
 Shuts down any running server, starts a fresh one, and fires a
@@ -1112,6 +1115,7 @@ on success, or an error/timeout message on failure."
 ;; completion model selection
 ;;
 
+;;;###autoload
 (defun copilot-select-completion-model ()
   "Interactively select a Copilot completion model."
   (interactive)
@@ -1616,6 +1620,7 @@ SNAPSHOT is a plist with :percentRemaining and :unlimited."
                 (string-trim-right (format "%.1f" pct) "\\.0")))
        (t nil)))))
 
+;;;###autoload
 (defun copilot-quota ()
   "Show the current Copilot usage quota reported by the server."
   (interactive)
@@ -1696,6 +1701,7 @@ these \"code references\" throughout."
 (copilot-on-notification 'copilot/ipCodeCitation
                          #'copilot--handle-code-reference)
 
+;;;###autoload
 (defun copilot-list-code-references ()
   "Show the buffer collecting public-code reference details.
 These are GitHub's public-code references (suggestions that match
@@ -1830,6 +1836,7 @@ Accept the solution at point with \\[copilot-panel-accept-completion]."
   :lighter " Copilot-Panel"
   :keymap copilot-panel-mode-map)
 
+;;;###autoload
 (defun copilot-panel-complete ()
   "Pop a buffer with a list of suggested completions based on the current file."
   (interactive)

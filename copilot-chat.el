@@ -971,6 +971,16 @@ so it never disrupts the end of a turn."
       (let ((kind (plist-get value :kind)))
         (cond
          ((equal kind "begin")
+          ;; The reply to `conversation/create' and `conversation/turn'
+          ;; only comes once the whole turn is done, but `begin' already
+          ;; names the conversation and the turn; take them from here so
+          ;; stopping, resetting and retrying work while it streams.
+          (let ((conversation-id (plist-get value :conversationId))
+                (turn-id (plist-get value :turnId)))
+            (when (stringp conversation-id)
+              (setq copilot-chat--conversation-id conversation-id))
+            (when (stringp turn-id)
+              (setq copilot-chat--current-turn-id turn-id)))
           (setq copilot-chat--streaming-p t)
           (setq copilot-chat--turn-start-time (float-time))
           (copilot-chat--start-thinking-indicator)
@@ -2272,7 +2282,11 @@ of MESSAGE, so the new conversation picks up the saved context."
                             (copilot-chat--register-tools))
                           (funcall callback result))
             :error-fn (lambda (err)
-                        (copilot-chat--handle-request-error err "create")))))
+                        (copilot-chat--handle-request-error err "create"))
+            ;; The server replies only once the whole turn is done, which
+            ;; can take minutes; a timeout would drop the reply and with
+            ;; it the conversation id.
+            :timeout nil)))
       (with-current-buffer (get-buffer copilot-chat--buffer-name)
         (setq copilot-chat--request-id req-id)))))
 
@@ -2307,7 +2321,10 @@ of MESSAGE, so the new conversation picks up the saved context."
                                  (setq copilot-chat--current-turn-id
                                        (plist-get result :turnId)))))
                :error-fn (lambda (err)
-                           (copilot-chat--handle-request-error err "turn"))))))))
+                           (copilot-chat--handle-request-error err "turn"))
+               ;; As with `conversation/create', the reply waits for the
+               ;; whole turn.
+               :timeout nil))))))
 
 (defun copilot-chat--destroy ()
   "Destroy the current conversation."
@@ -2428,7 +2445,10 @@ the conversation is destroyed.  Cancellable with `copilot-chat-stop'."
                                 token copilot-chat--one-shot-requests))
                          (funcall callback-once nil
                                   (or (copilot-chat--error-text err)
-                                      (format "%s" err))))))))
+                                      (format "%s" err))))
+             ;; The reply waits for the whole turn; timing it out would
+             ;; lose the conversation id and leak the conversation.
+             :timeout nil))))
     (unless errored
       (push (cons token
                   (copilot-chat--collecting-sink

@@ -51,6 +51,7 @@
 - Answer a `window/showMessageRequest` that has no actions with a null result, instead of a value jsonrpc can't serialize, which kept the reply from ever being sent. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Escape a `#` or `?` in the name of a buffer that visits no file when building its URI, where it started a fragment or a query. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Let `copilot-lsp-settings`, `copilot-mcp-servers` and `copilot-completion-model` be set before copilot.el loads (with `setq` or use-package's `:custom`), which failed with `void-function copilot--connection-alivep`. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Register the agent's client tools before an agent turn rather than when the server answers the request that started the conversation, which it does only once the turn is over, so the first agent turn ran without `create_file`, `run_in_terminal` and the other client tools, and a conversation switched to agent mode never got them. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

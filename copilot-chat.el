@@ -2283,15 +2283,34 @@ altogether when no workspace can be resolved."
                            :description "The URLs of the web pages to fetch."))
                :required ["urls"]))))
 
+(defvar copilot-chat--tools-connection nil
+  "The server connection the client tools were registered on.")
+
 (defun copilot-chat--register-tools ()
   "Register client tools with the server for agent mode."
-  (copilot--async-request
-   'conversation/registerTools
-   (list :tools (copilot-chat--tool-definitions))
-   :success-fn (lambda (_result)
-                 (copilot--log 'info "Agent tools registered"))
-   :error-fn (lambda (err)
-               (copilot--log 'error "Tool registration failed: %S" err))))
+  (unless (copilot--connection-alivep)
+    (copilot--start-server))
+  (let ((conn copilot--connection))
+    (copilot--async-request
+     'conversation/registerTools
+     (list :tools (copilot-chat--tool-definitions))
+     :success-fn (lambda (_result)
+                   (setq copilot-chat--tools-connection conn)
+                   (copilot--log 'info "Agent tools registered"))
+     :error-fn (lambda (err)
+                 (copilot--log 'error "Tool registration failed: %S" err)))))
+
+(defun copilot-chat--ensure-tools-registered ()
+  "Register the client tools ahead of an agent-kind turn that may use them.
+The server reads them as the turn starts but answers the request that
+starts it only once the turn is over, too late to register them then.
+They stay registered for the life of the server process, across
+conversations and modes."
+  (when (and (copilot-chat--agent-mode-p)
+             (not (and copilot-chat--tools-connection
+                       (eq copilot-chat--tools-connection copilot--connection)
+                       (copilot--connection-alivep))))
+    (copilot-chat--register-tools)))
 
 ;;
 ;; Protocol methods
@@ -2310,6 +2329,7 @@ of MESSAGE, so the new conversation picks up the saved context."
     (setq copilot-chat--session-approved-tools nil)
     (setq copilot-chat--tool-edits nil)
     (copilot-chat--maybe-warn-model-lacks-tools)
+    (copilot-chat--ensure-tools-registered)
     (with-current-buffer chat-buf
       (setq copilot-chat--work-done-token token)
       (setq copilot-chat--current-request message
@@ -2329,8 +2349,6 @@ of MESSAGE, so the new conversation picks up the saved context."
                    :source "panel")
              (copilot-chat--conversation-params))
             :success-fn (lambda (result)
-                          (when (copilot-chat--agent-mode-p)
-                            (copilot-chat--register-tools))
                           (if (copilot-chat--live-turn-p chat-buf token)
                               (progn
                                 (with-current-buffer chat-buf
@@ -2373,6 +2391,8 @@ of MESSAGE, so the new conversation picks up the saved context."
   "Send a follow-up MESSAGE in the current conversation."
   (let ((token (format "copilot-chat-%s" (float-time)))
         (chat-buf (get-buffer copilot-chat--buffer-name)))
+    ;; The conversation may have started in Ask mode.
+    (copilot-chat--ensure-tools-registered)
     (with-current-buffer chat-buf
       (setq copilot-chat--work-done-token token)
       ;; Forget the previous turn's id: until the server names this

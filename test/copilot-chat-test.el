@@ -1853,6 +1853,28 @@
   ;;
 
   (describe "copilot-chat--send-turn"
+    (it "registers tools for a conversation switched to agent mode"
+      (let ((copilot-chat-use-agent-mode t)
+            (copilot-chat--tools-connection nil)
+            (sent nil)
+            (buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--conversation-id "conv-1"))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn method &rest _)
+                        (push method sent)
+                        (cons nil nil)))
+              (copilot-chat--send-turn "now use the tools")
+              (expect (reverse sent)
+                      :to-equal '(conversation/registerTools
+                                  conversation/turn)))
+          (kill-buffer buf))))
+
     (it "includes model when copilot-chat-model is set"
       (let ((captured-params nil)
             (copilot-chat-model "gpt-4o")
@@ -3922,30 +3944,53 @@
                       :not :to-be-truthy))
           (kill-buffer buf))))
 
-    (it "registers tools after successful create"
+    (it "registers tools before the turn they're for starts"
+      ;; The server reads them as the turn starts, but answers create only
+      ;; once the turn is over.
       (let ((copilot-chat-use-agent-mode t)
-            (callback-called nil)
+            (copilot-chat--tools-connection nil)
+            (sent nil)
             (buf (get-buffer-create copilot-chat--buffer-name)))
         (unwind-protect
             (progn
               (with-current-buffer buf
                 (copilot-chat-mode))
               (spy-on 'copilot--connection-alivep :and-return-value t)
-              (spy-on 'copilot-chat--register-tools)
-              ;; Capture the success-fn and call it
               (spy-on 'jsonrpc--async-request-1
                       :and-call-fake
-                      (lambda (_conn _method _params &rest args)
-                        (let ((success-fn (plist-get args :success-fn)))
-                          (when success-fn
-                            (funcall success-fn
-                                     (list :conversationId "test"
-                                           :turnId "turn-1"))))
+                      (lambda (_conn method &rest _)
+                        (push method sent)
                         (cons nil nil)))
-              (copilot-chat--create "hello"
-                                    (lambda (_r) (setq callback-called t)))
-              (expect 'copilot-chat--register-tools :to-have-been-called)
-              (expect callback-called :to-be-truthy))
+              (copilot-chat--create "hello" #'ignore)
+              (expect (reverse sent)
+                      :to-equal '(conversation/registerTools
+                                  conversation/create)))
+          (kill-buffer buf))))
+
+    (it "registers tools once per server"
+      (let ((copilot-chat-use-agent-mode t)
+            (copilot-chat--tools-connection nil)
+            (copilot--connection 'server-1)
+            (buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn method _params &rest args)
+                        (when (eq method 'conversation/registerTools)
+                          (funcall (plist-get args :success-fn) []))
+                        (cons nil nil)))
+              (copilot-chat--create "hello" #'ignore)
+              (copilot-chat--create "again" #'ignore)
+              (setq copilot--connection 'server-2)
+              (copilot-chat--create "restarted" #'ignore)
+              (expect (seq-count
+                       (lambda (args) (eq (nth 1 args) 'conversation/registerTools))
+                       (spy-calls-all-args 'jsonrpc--async-request-1))
+                      :to-equal 2))
           (kill-buffer buf)))))
 
   ;;

@@ -79,8 +79,9 @@ client is not justified when most of the protocol surface is custom.
 
 ## Document synchronization
 
-copilot.el uses `track-changes` (available since Emacs 30) to feed incremental
-`textDocument/didChange` notifications to the server.
+copilot.el uses `track-changes` to feed incremental `textDocument/didChange`
+notifications to the server. It's a package dependency (version 1.4 or newer),
+installed from GNU ELPA when the copy bundled with Emacs is missing or too old.
 
 When `copilot-mode` is enabled in a buffer, it registers a tracker via
 `track-changes-register`. On each change, the tracker callback receives the

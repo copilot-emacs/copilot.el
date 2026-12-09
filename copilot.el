@@ -765,7 +765,8 @@ downloading precompiled native binaries from the npm registry."
 (defun copilot--connection-alivep ()
   "Non-nil if the `copilot--connection' is alive."
   (and copilot--connection
-       (zerop (process-exit-status (jsonrpc--process copilot--connection)))))
+       ;; Not a zero exit status: a server that exited cleanly has one too.
+       (process-live-p (jsonrpc--process copilot--connection))))
 
 (defmacro copilot--request (method &optional params &rest args)
   "Send a request to the copilot server for METHOD with PARAMS and ARGS.

@@ -1054,13 +1054,47 @@ so it never disrupts the end of a turn."
 ;; Conversation context request handler
 ;;
 
+(defconst copilot-chat--non-unicode-regexp
+  (format "[^%c-%c%c-%c]" 0 #xd7ff #xe000 #x10ffff)
+  "Regexp matching a character that has no UTF-8 encoding.
+That is a raw byte, left by output or file contents that did not
+decode, or a UTF-16 surrogate.")
+
+(defun copilot-chat--json-safe (value)
+  "Return VALUE with every string in it turned into valid Unicode text.
+VALUE is a request reply made of strings, plists and vectors.  Decode a
+unibyte string as UTF-8, then replace each character that has no UTF-8
+encoding with U+FFFD.  `json-serialize' rejects such strings, and since
+jsonrpc serializes the reply only after the handler returns, the server
+would get no reply at all and the agent turn would hang."
+  (cond
+   ((stringp value)
+    (let ((text (if (multibyte-string-p value)
+                    value
+                  (decode-coding-string value 'utf-8)))
+          (case-fold-search nil))
+      (if (string-match-p copilot-chat--non-unicode-regexp text)
+          (replace-regexp-in-string copilot-chat--non-unicode-regexp
+                                    "\ufffd" text t t)
+        text)))
+   ((consp value) (mapcar #'copilot-chat--json-safe value))
+   ((vectorp value) (vconcat (mapcar #'copilot-chat--json-safe value)))
+   (t value)))
+
+(defun copilot-chat--json-safe-reply (handler)
+  "Wrap request HANDLER so its reply goes through `copilot-chat--json-safe'.
+Use it for handlers whose reply carries text from files or processes."
+  (lambda (msg) (copilot-chat--json-safe (funcall handler msg))))
+
 (defun copilot-chat--tuple-reply (handler)
   "Wrap request HANDLER so it replies with a [result, error] pair.
 The server destructures the replies to `conversation/context',
 `conversation/invokeClientToolConfirmation' and
 `conversation/invokeClientTool' as a two-element array, and a plain
-object makes it fail with \"is not iterable\"."
-  (lambda (msg) (vector (funcall handler msg) nil)))
+object makes it fail with \"is not iterable\".  The result goes through
+`copilot-chat--json-safe', as tool results carry command output and
+fetched pages."
+  (lambda (msg) (vector (copilot-chat--json-safe (funcall handler msg)) nil)))
 
 (defun copilot-chat--handle-context (msg)
   "Handle `conversation/context' request MSG.
@@ -1629,6 +1663,20 @@ both are on), and report when no backend is available at all."
           (append (plist-get input :filePaths) nil))))
     (copilot-chat--tool-result "success" (string-join results "\n"))))
 
+(defun copilot-chat--http-body-coding ()
+  "Return the coding system of the HTTP response in the current buffer.
+That is the charset named by its Content-Type header, or UTF-8 when the
+header names none or one Emacs does not know."
+  (save-excursion
+    (goto-char (point-min))
+    (let* ((case-fold-search t)
+           (headers-end (save-excursion (search-forward "\n\n" nil t)))
+           (charset (and (re-search-forward
+                          "^content-type:.*charset=\"?\\([^\";[:space:]]+\\)"
+                          headers-end t)
+                         (intern (downcase (match-string 1))))))
+      (if (and charset (coding-system-p charset)) charset 'utf-8))))
+
 (defun copilot-chat--execute-fetch-web-page (input)
   "Execute fetch_web_page tool with INPUT."
   (let ((urls (plist-get input :urls))
@@ -1640,9 +1688,15 @@ both are on), and report when no backend is available at all."
             (if buf
                 (with-current-buffer buf
                   (goto-char (point-min))
-                  (when (re-search-forward "\n\n" nil t)
-                    (delete-region (point-min) (point)))
-                  (push (format "=== %s ===\n%s" url (buffer-string)) results)
+                  ;; The response comes back undecoded, in a unibyte
+                  ;; buffer.
+                  (let ((coding (copilot-chat--http-body-coding)))
+                    (when (re-search-forward "\n\n" nil t)
+                      (delete-region (point-min) (point)))
+                    (push (format "=== %s ===\n%s" url
+                                  (decode-coding-string (buffer-string)
+                                                        coding))
+                          results))
                   (kill-buffer))
               (push (format "=== %s ===\nFailed to fetch" url) results)))
         (error
@@ -1798,7 +1852,8 @@ Return (:matches VECTOR) of {uri, lineNumber, lineText} for the query."
 
 (copilot-on-request 'workspace/findFiles #'copilot-chat--handle-find-files)
 (copilot-on-request 'workspace/findTextInFiles
-                    #'copilot-chat--handle-find-text-in-files)
+                    (copilot-chat--json-safe-reply
+                     #'copilot-chat--handle-find-text-in-files))
 
 (defun copilot-chat--handle-watched-files (msg)
   "Handle a `copilot/watchedFiles' request MSG.
@@ -1888,9 +1943,12 @@ fetched in a single directory scan."
                                        (file-attribute-type (cdr entry)))))))
                     (directory-files-and-attributes dir))))))))
 
-(copilot-on-request 'workspace/readFile #'copilot-chat--handle-read-file)
+(copilot-on-request 'workspace/readFile
+                    (copilot-chat--json-safe-reply
+                     #'copilot-chat--handle-read-file))
 (copilot-on-request 'workspace/readDirectory
-                    #'copilot-chat--handle-read-directory)
+                    (copilot-chat--json-safe-reply
+                     #'copilot-chat--handle-read-directory))
 
 ;;
 ;; MCP server status

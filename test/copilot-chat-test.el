@@ -898,6 +898,93 @@
           (expect (length reply) :to-equal 2)
           (expect (aref reply 1) :to-be nil)))))
 
+  (describe "copilot-chat--json-safe"
+    (it "decodes a unibyte string as UTF-8"
+      (let ((safe (copilot-chat--json-safe
+                   (encode-coding-string "café" 'utf-8))))
+        (expect safe :to-equal "café")
+        (expect (multibyte-string-p safe) :to-be-truthy)))
+
+    (it "replaces raw bytes and surrogates with U+FFFD"
+      (expect (copilot-chat--json-safe
+               (concat (decode-coding-string "caf\351" 'utf-8)
+                       (string #xd800) "é"))
+              :to-equal "caf\ufffd\ufffdé"))
+
+    (it "leaves valid text alone"
+      (let ((text "naïve ✓ \0 text"))
+        (expect (copilot-chat--json-safe text) :to-be text)))
+
+    (it "walks plists and vectors"
+      (expect (copilot-chat--json-safe
+               (list :status "success"
+                     :content (vector (list :value (string #xd800)))
+                     :flag :json-false))
+              :to-equal (list :status "success"
+                              :content (vector (list :value "\ufffd"))
+                              :flag :json-false))))
+
+  (describe "replies with undecodable text"
+    ;; jsonrpc serializes the reply after the handler returns; when that
+    ;; fails no reply is sent and the agent turn hangs.
+    (before-each (spy-on 'copilot-chat--insert-tool-status))
+
+    (it "keeps a tool result serializable"
+      (spy-on 'copilot-chat--run-process :and-return-value
+              (list :output (decode-coding-string "caf\351\n" 'utf-8)
+                    :status 'success :exit-code 0))
+      (let ((reply (copilot--handle-request
+                    nil 'conversation/invokeClientTool
+                    (list :name "run_in_terminal"
+                          :input (list :command "cat latin1.txt")))))
+        (when (fboundp 'json-serialize)
+          (expect (json-serialize reply :null-object nil
+                                  :false-object :json-false)
+                  :not :to-throw))
+        (expect (plist-get (aref (plist-get (aref reply 0) :content) 0)
+                           :value)
+                :to-equal "caf\ufffd\n")))
+
+    (it "keeps a workspace/readFile reply serializable"
+      (let ((tmp (make-temp-file "copilot-read")))
+        (unwind-protect
+            (let ((coding-system-for-write 'no-conversion))
+              (with-temp-file tmp
+                (set-buffer-multibyte nil)
+                (insert "caf\351\n"))
+              (let ((reply (copilot--handle-request
+                            nil 'workspace/readFile
+                            (list :uri (copilot--path-to-uri tmp)))))
+                (when (fboundp 'json-serialize)
+                  (expect (json-serialize reply) :not :to-throw))
+                (expect (plist-get reply :content) :to-equal "caf\ufffd\n")))
+          (delete-file tmp))))
+
+    (it "keeps a workspace/findTextInFiles reply serializable"
+      (spy-on 'copilot-chat--run-ripgrep :and-return-value
+              (list (concat "a.txt:1:"
+                            (decode-coding-string "caf\351" 'utf-8))))
+      (let ((reply (copilot--handle-request
+                    nil 'workspace/findTextInFiles
+                    (list :baseUri "file:///proj" :query "caf"))))
+        (when (fboundp 'json-serialize)
+          (expect (json-serialize reply) :not :to-throw))
+        (expect (plist-get (aref (plist-get reply :matches) 0) :lineText)
+                :to-equal "caf\ufffd")))
+
+    (it "keeps a workspace/readDirectory reply serializable"
+      ;; A file name that is not valid UTF-8 decodes to raw bytes.
+      (spy-on 'file-directory-p :and-return-value t)
+      (spy-on 'directory-files-and-attributes :and-return-value
+              (list (list (decode-coding-string "caf\351" 'utf-8) nil)))
+      (let ((reply (copilot--handle-request
+                    nil 'workspace/readDirectory
+                    (list :uri "file:///proj"))))
+        (when (fboundp 'json-serialize)
+          (expect (json-serialize reply) :not :to-throw))
+        (expect (plist-get (aref (plist-get reply :entries) 0) :name)
+                :to-equal "caf\ufffd"))))
+
   ;;
   ;; Context doc generation
   ;;
@@ -3214,6 +3301,38 @@
         (expect (plist-get result :status) :to-equal "success")
         (expect (plist-get (aref (plist-get result :content) 0) :value)
                 :to-match "not open in editor"))))
+
+  (describe "copilot-chat--execute-fetch-web-page"
+    (before-each (spy-on 'copilot-chat--insert-tool-status))
+
+    (cl-flet ((fetch (headers body)
+                ;; `url-retrieve-synchronously' hands back the raw,
+                ;; undecoded response in a unibyte buffer.
+                (let ((buf (generate-new-buffer " *http*")))
+                  (with-current-buffer buf
+                    (set-buffer-multibyte nil)
+                    (insert headers "\n\n" body))
+                  (spy-on 'url-retrieve-synchronously :and-return-value buf)
+                  (plist-get (aref (plist-get
+                                    (copilot-chat--execute-fetch-web-page
+                                     (list :urls ["http://example.test/"]))
+                                    :content)
+                                   0)
+                             :value))))
+      (it "decodes the body with the charset of the response"
+        (expect (fetch "HTTP/1.1 200 OK\nContent-Type: text/html; charset=ISO-8859-1"
+                       "caf\351")
+                :to-equal "=== http://example.test/ ===\ncafé"))
+
+      (it "decodes the body as UTF-8 when no charset is given"
+        (expect (fetch "HTTP/1.1 200 OK\nContent-Type: text/html"
+                       (encode-coding-string "café ✓" 'utf-8))
+                :to-equal "=== http://example.test/ ===\ncafé ✓"))
+
+      (it "falls back to UTF-8 for a charset Emacs does not know"
+        (expect (fetch "HTTP/1.1 200 OK\ncontent-type: text/plain; charset=\"x-bogus\""
+                       (encode-coding-string "café" 'utf-8))
+                :to-equal "=== http://example.test/ ===\ncafé"))))
 
   (describe "copilot-chat--buffer-diagnostics"
     (it "uses flymake diagnostics when flymake-mode is on"

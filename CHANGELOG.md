@@ -22,6 +22,7 @@
 - Place next edit suggestions correctly in a narrowed buffer, where they counted lines from the start of the narrowing and so were drawn on, and applied to, the wrong line. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Make `TAB` on a next edit suggestion jump to the highlighted change (pushing the mark) rather than to the start of the server's range, which can be several lines above it, and apply the suggestion right away when point is already on the change. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Leave a Lisp completion that ends inside a string or comment alone instead of balancing it, which stripped closing parens that were part of the text (a comment ending in `(see foo)` lost its `)`) and appended closers to an unfinished docstring or comment. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Send the current file as context when a chat conversation starts: the server asks for it in a request that is handled in a scratch buffer, where the file chat was invoked from could not be found, so every conversation went out without it. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

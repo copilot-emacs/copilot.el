@@ -482,7 +482,7 @@ Return the resulting `user-error' message string."
 
   (describe "copilot-turn-on-unless-buffer-read-only"
     (it "enables copilot-mode in writable buffers"
-      (let ((buf (get-buffer-create "*copilot-writable-test*")))
+      (let ((buf (get-buffer-create "*writable-test*")))
         (unwind-protect
             (with-current-buffer buf
               (spy-on 'copilot--on-doc-focus)
@@ -517,6 +517,33 @@ Return the resulting `user-error' message string."
               (copilot-turn-on-unless-buffer-read-only)
               (expect copilot-mode :to-be-truthy)
               (copilot-mode -1))
+          (kill-buffer buf))))
+
+    (it "does not enable copilot-mode in Copilot's own buffers"
+      (spy-on 'copilot--on-doc-focus)
+      (spy-on 'copilot--on-doc-close)
+      (dolist (name '("*copilot-panel*" "*copilot-language-server-log*"))
+        (let ((buf (get-buffer-create name)))
+          (unwind-protect
+              (with-current-buffer buf
+                (copilot-turn-on-unless-buffer-read-only)
+                (expect copilot-mode :not :to-be-truthy))
+            (kill-buffer buf)))))
+
+    (it "keeps the global mode out of the stderr buffer jsonrpc sets up"
+      ;; jsonrpc runs `fundamental-mode' there while the connection is
+      ;; being made, before `copilot--connection' is set; opening that
+      ;; buffer would start the server again, recursively.
+      (spy-on 'copilot--on-doc-focus)
+      (spy-on 'copilot--on-doc-close)
+      (let ((buf (get-buffer-create "*copilot stderr*")))
+        (unwind-protect
+            (progn
+              (global-copilot-mode 1)
+              (with-current-buffer buf
+                (fundamental-mode)
+                (expect copilot-mode :not :to-be-truthy)))
+          (global-copilot-mode -1)
           (kill-buffer buf)))))
 
   ;;
@@ -550,7 +577,72 @@ Return the resulting `user-error' message string."
         (copilot-mode 1)
         (copilot-mode -1)
         (expect (memq #'copilot--post-command post-command-hook) :not :to-be-truthy)
-        (expect (memq #'copilot--pre-command pre-command-hook) :not :to-be-truthy))))
+        (expect (memq #'copilot--pre-command pre-command-hook) :not :to-be-truthy)))
+
+    (it "does not open a buffer that isn't shown in the selected window"
+      (with-temp-buffer
+        (let ((copilot--connection nil)
+              (copilot--opened-buffers nil))
+          (spy-on 'copilot--start-server)
+          (spy-on 'jsonrpc-notify)
+          (copilot-mode 1)
+          (expect 'copilot--start-server :not :to-have-been-called)
+          (expect 'jsonrpc-notify :not :to-have-been-called)
+          (expect copilot--opened-buffers :to-be nil)
+          (copilot-mode -1))))
+
+    (it "opens the buffer shown in the selected window"
+      (with-temp-buffer
+        (let ((copilot--opened-buffers nil))
+          (spy-on 'copilot--ensure-doc-open)
+          (save-window-excursion
+            (set-window-buffer (selected-window) (current-buffer))
+            (copilot-mode 1))
+          (expect 'copilot--ensure-doc-open :to-have-been-called)
+          (copilot-mode -1)))))
+
+  (describe "copilot--start-server"
+    (it "refuses to start another server while connecting"
+      ;; E.g. a hook run while jsonrpc sets up the connection that asks
+      ;; for the server before `copilot--connection' is set.
+      (let ((copilot--connection nil)
+            (attempts 0))
+        (spy-on 'copilot-server-executable
+                :and-return-value (expand-file-name invocation-name
+                                                    invocation-directory))
+        (spy-on 'copilot-installed-version)
+        (spy-on 'copilot--make-connection :and-call-fake
+                (lambda ()
+                  (cl-incf attempts)
+                  (copilot--start-server)))
+        (expect (copilot--start-server) :to-throw 'error)
+        (expect attempts :to-equal 1))))
+
+  (describe "copilot--track-changes-signal"
+    (it "sends no didChange for a buffer the server hasn't opened"
+      (with-temp-buffer
+        (let ((copilot--opened-buffers nil)
+              (tracker (track-changes-register #'ignore)))
+          (spy-on 'copilot--start-server)
+          (spy-on 'jsonrpc-notify)
+          (insert "x")
+          (copilot--track-changes-signal tracker)
+          (expect 'copilot--start-server :not :to-have-been-called)
+          (expect 'jsonrpc-notify :not :to-have-been-called)
+          ;; Still counted, so idle completion sees the buffer changed.
+          (expect copilot--doc-version :to-equal 1))))
+
+    (it "sends didChange for an opened buffer"
+      (with-temp-buffer
+        (let ((copilot--opened-buffers (list (current-buffer)))
+              (copilot--connection t)
+              (tracker (track-changes-register #'ignore)))
+          (spy-on 'copilot--connection-alivep :and-return-value t)
+          (spy-on 'jsonrpc-notify)
+          (insert "x")
+          (copilot--track-changes-signal tracker)
+          (expect (nth 1 (spy-calls-args-for 'jsonrpc-notify 0))
+                  :to-be 'textDocument/didChange)))))
 
   ;;
   ;; Document open/close
@@ -593,9 +685,13 @@ Return the resulting `user-error' message string."
       (with-temp-buffer
         (insert "hello world")
         (copilot-mode 1)
-        (goto-char 6)
-        (insert ",")
-        (let ((copilot--connection t))
+        (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot--workspace-folders nil))
+          (copilot--ensure-doc-open)
+          (spy-calls-reset 'jsonrpc-notify)
+          (goto-char 6)
+          (insert ",")
           (copilot--track-changes-signal copilot--track-changes-id))
         (let ((params (nth 2 (spy-calls-args-for 'jsonrpc-notify 0))))
           (expect (aref (plist-get params :contentChanges) 0)
@@ -608,14 +704,18 @@ Return the resulting `user-error' message string."
       (with-temp-buffer
         (insert "hello world")
         (copilot-mode 1)
-        (goto-char (point-max))
-        ;; An edit the change hooks never see, like one made through an
-        ;; indirect buffer, leaves track-changes out of sync.
-        (let ((inhibit-modification-hooks t))
-          (insert "!"))
         (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot--workspace-folders nil)
               (track-changes-record-errors nil)
               (inhibit-message t))
+          (copilot--ensure-doc-open)
+          (spy-calls-reset 'jsonrpc-notify)
+          (goto-char (point-max))
+          ;; An edit the change hooks never see, like one made through an
+          ;; indirect buffer, leaves track-changes out of sync.
+          (let ((inhibit-modification-hooks t))
+            (insert "!"))
           (copilot--track-changes-signal copilot--track-changes-id))
         (expect 'jsonrpc-notify :to-have-been-called-times 1)
         (let ((args (spy-calls-args-for 'jsonrpc-notify 0)))

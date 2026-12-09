@@ -941,9 +941,16 @@ semantic search, watched files (`copilot/watchedFiles')."
      :watchedFiles ,(if (bound-and-true-p copilot-chat-enable-semantic-search)
                         t :json-false))))
 
+(defvar copilot--connecting nil
+  "Non-nil while the server connection is being made.
+Anything that needs the server in that window would start another one
+before `copilot--connection' is set, and so on recursively.")
+
 (defun copilot--start-server ()
   "Start the copilot server process in local."
   (cond
+   (copilot--connecting
+    (error "Copilot: Server start requested while connecting to the server"))
    ((not (file-exists-p (copilot-server-executable)))
     (user-error "Copilot: Server is not installed, install it via `M-x copilot-install-server`"))
    (t
@@ -952,7 +959,8 @@ semantic search, watched files (`copilot/watchedFiles')."
         (warn "This package has been tested for Copilot LSP server version %s but version %s has been detected.
 You can change the installed version with `M-x copilot-reinstall-server` or remove this warning by changing the value of `copilot-lsp-server-version'."
               copilot-lsp-server-version installed-version)))
-    (setq copilot--connection (copilot--make-connection))
+    (setq copilot--connection (let ((copilot--connecting t))
+                                (copilot--make-connection)))
     (setq copilot--workspace-folders nil)
     (copilot--log 'info "Copilot server started.")
     (let* ((root (copilot--workspace-root))
@@ -2155,26 +2163,30 @@ Fetch the changes and notify the language server."
         (track-changes-fetch
          id
          (lambda (beg end before)
-           (let ((change
-                  (if (eq before 'error)
-                      ;; `track-changes' lost sync (after an edit through an
-                      ;; indirect buffer, say).  Resend the text the way
-                      ;; didOpen did, so `copilot--line-bias' still matches
-                      ;; the window the server holds.  didOpen already
-                      ;; warned about a buffer over `copilot-max-char'.
-                      (let ((copilot-max-char-warning-disable t))
-                        (list :text (copilot--get-source)))
-                    (list :range
-                          (list :start (copilot--lsp-pos beg)
-                                :end (copilot--lsp-range-end-from-oldtext
-                                      beg (or before "")))
-                          :text (buffer-substring-no-properties beg end)))))
-             (cl-incf copilot--doc-version)
-             (copilot--notify
-              'textDocument/didChange
-              (list :textDocument (list :uri (copilot--get-uri)
-                                        :version copilot--doc-version)
-                    :contentChanges (vector change)))))))
+           (cl-incf copilot--doc-version)
+           ;; A buffer the server hasn't opened yet gets its whole text in
+           ;; the `didOpen', so there is nothing to send.
+           (when (seq-contains-p copilot--opened-buffers (current-buffer))
+             (let ((change
+                    (if (eq before 'error)
+                        ;; `track-changes' lost sync (after an edit through
+                        ;; an indirect buffer, say).  Resend the text the
+                        ;; way didOpen did, so `copilot--line-bias' still
+                        ;; matches the window the server holds.  didOpen
+                        ;; already warned about a buffer over
+                        ;; `copilot-max-char'.
+                        (let ((copilot-max-char-warning-disable t))
+                          (list :text (copilot--get-source)))
+                      (list :range
+                            (list :start (copilot--lsp-pos beg)
+                                  :end (copilot--lsp-range-end-from-oldtext
+                                        beg (or before "")))
+                            :text (buffer-substring-no-properties beg end)))))
+               (copilot--notify
+                'textDocument/didChange
+                (list :textDocument (list :uri (copilot--get-uri)
+                                          :version copilot--doc-version)
+                      :contentChanges (vector change))))))))
     (error
      (copilot--log 'error "Change fetch failed: %s" (error-message-string err)))))
 
@@ -2338,8 +2350,13 @@ Use this for custom bindings in `copilot-mode'.")
   (unless copilot--track-changes-id
     (setq copilot--track-changes-id
           (track-changes-register #'copilot--track-changes-signal)))
-  ;; The mode may be activated manually while focus remains on the current window/buffer.
-  (copilot--on-doc-focus (selected-window)))
+  ;; The mode may be activated manually while focus remains on the current
+  ;; window/buffer.  Open the document only if it is really shown there: the
+  ;; mode is also enabled in buffers nobody looks at (e.g. by
+  ;; `global-copilot-mode' while jsonrpc sets up the server's own buffers),
+  ;; and those are opened when first displayed or completed in.
+  (when (eq (window-buffer (selected-window)) (current-buffer))
+    (copilot--on-doc-focus (selected-window))))
 
 (defun copilot--mode-teardown ()
   "Tear down copilot mode."
@@ -2367,11 +2384,14 @@ Use this for custom bindings in `copilot-mode'.")
 
 (defun copilot-turn-on-unless-buffer-read-only ()
   "Turn on `copilot-mode' if the buffer is writable and not internal.
-Skip read-only buffers, minibuffers, and hidden internal buffers
-whose names start with a space."
+Skip read-only buffers, minibuffers, hidden internal buffers whose
+names start with a space, and Copilot's own buffers, whose names start
+with \"*copilot\" (the panel, the server log, and the stderr buffer
+jsonrpc puts in `fundamental-mode' while connecting to the server)."
   (unless (or buffer-read-only
               (minibufferp)
-              (string-prefix-p " " (buffer-name)))
+              (string-prefix-p " " (buffer-name))
+              (string-prefix-p "*copilot" (buffer-name)))
     (copilot-mode 1)))
 
 ;;;###autoload

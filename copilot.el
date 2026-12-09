@@ -473,6 +473,9 @@ Returns \"arm64\" for AArch64 systems or \"x64\" for x86-64 systems."
   (let ((config (or system-configuration "")))
     (cond
      ((string-match-p "aarch64" config) "arm64")
+     ;; Emacs 27 builds report Apple Silicon as arm-apple-darwin, and
+     ;; every ARM Mac is 64-bit.
+     ((string-match-p "\\`arm-apple-darwin" config) "arm64")
      ((string-match-p "x86_64" config) "x64")
      (t (error "Unsupported architecture: %s" config)))))
 

@@ -1912,7 +1912,16 @@ Return the resulting `user-error' message string."
       (expect (copilot--system-arch) :to-be-truthy))
 
     (it "returns arm64 or x64"
-      (expect (copilot--system-arch) :to-match "\\`\\(arm64\\|x64\\)\\'")))
+      (expect (copilot--system-arch) :to-match "\\`\\(arm64\\|x64\\)\\'"))
+
+    (it "recognizes Apple Silicon as named by Emacs 27"
+      ;; Its config.guess predates arm64 Macs and keeps `uname -p'.
+      (let ((system-configuration "arm-apple-darwin20.3.0"))
+        (expect (copilot--system-arch) :to-equal "arm64")))
+
+    (it "rejects 32-bit ARM"
+      (let ((system-configuration "armv7l-unknown-linux-gnueabihf"))
+        (expect (copilot--system-arch) :to-throw 'error))))
 
   (describe "copilot--native-platform"
     (it "returns a string matching os-arch pattern"

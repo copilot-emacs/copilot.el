@@ -347,6 +347,14 @@ Return the resulting `user-error' message string."
         (let ((uri (copilot--get-uri)))
           (expect uri :to-match "^file:///buffer/"))))
 
+    (it "escapes a # or ? in a buffer name"
+      (with-temp-buffer
+        (rename-buffer "notes #1?" t)
+        (let ((uri (copilot--get-uri)))
+          (expect (string-match-p "[#?]" uri) :not :to-be-truthy)
+          (expect (copilot--uri-to-path uri)
+                  :to-equal (concat "/buffer/" (buffer-name))))))
+
     (it "returns file URI for file-visiting buffers"
       (let ((temp-file (make-temp-file "copilot-test")))
         (unwind-protect

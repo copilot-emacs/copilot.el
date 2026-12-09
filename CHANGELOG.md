@@ -49,6 +49,7 @@
 - Show the message of a failed chat request in the chat buffer instead of the raw error object. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Make `copilot-chat-send` (`C-c C-c` in the chat buffer) refuse a second message while the server has yet to start answering the first one, like `copilot-chat` does, instead of starting a second conversation whose answer streams into the first. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Answer a `window/showMessageRequest` that has no actions with a null result, instead of a value jsonrpc can't serialize, which kept the reply from ever being sent. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Escape a `#` or `?` in the name of a buffer that visits no file when building its URI, where it started a fragment or a query. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

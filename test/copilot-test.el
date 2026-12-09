@@ -1592,12 +1592,17 @@ Return the resulting `user-error' message string."
         (expect 'completing-read :to-have-been-called)
         (expect (plist-get result :title) :to-equal "Accept")))
 
-    (it "returns json-null when no actions"
+    (it "replies with a null result jsonrpc can serialize when no actions"
       (spy-on 'message)
       (let* ((handler (gethash 'window/showMessageRequest
                                 copilot--request-handlers))
              (result (funcall handler '(:type 3 :message "Info msg"))))
-        (expect result :to-equal :json-null)
+        ;; jsonrpc serializes with `:null-object nil', so nil is null and
+        ;; anything else that isn't JSON makes it drop the reply.
+        (expect result :to-be nil)
+        (when (fboundp 'json-serialize)
+          (expect (json-serialize (list :result result) :null-object nil)
+                  :to-equal "{\"result\":null}"))
         (expect 'message :to-have-been-called)))
 
     (it "logs errors at error level"

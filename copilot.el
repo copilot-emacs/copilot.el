@@ -1779,7 +1779,9 @@ publicly available code), unrelated to Emacs `xref' cross-references."
            (list :title chosen))
        (copilot--log (pcase type (1 'error) (2 'warning) (_ 'info))
                      "%s" message)
-       :json-null))))
+       ;; jsonrpc serializes nil as null; `:json-null' isn't valid JSON
+       ;; for it and would keep the reply from being sent at all.
+       nil))))
 
 (copilot-on-request
  'window/showDocument

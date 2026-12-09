@@ -48,6 +48,7 @@
 - Continue the chat in a new conversation that replays the transcript after the language server restarts (`copilot-diagnose`, a crash), instead of failing every follow-up with "Conversation with id ... does not exist" until a reset, refetch the chat modes, slash commands, default model and MCP tools from the new server, and say so rather than fail when compacting or rating the old conversation. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Show the message of a failed chat request in the chat buffer instead of the raw error object. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Make `copilot-chat-send` (`C-c C-c` in the chat buffer) refuse a second message while the server has yet to start answering the first one, like `copilot-chat` does, instead of starting a second conversation whose answer streams into the first. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Answer a `window/showMessageRequest` that has no actions with a null result, instead of a value jsonrpc can't serialize, which kept the reply from ever being sent. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 
 ## 0.10.1 (2026-12-09)
 

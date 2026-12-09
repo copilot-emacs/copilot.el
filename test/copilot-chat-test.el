@@ -1385,6 +1385,21 @@
               (expect (copilot-chat-compact) :to-throw 'user-error))
           (kill-buffer buf))))
 
+    (it "doesn't ask a restarted server to compact a conversation it never had"
+      (let ((buf (get-buffer-create copilot-chat--buffer-name))
+            (copilot--connection 'server-2))
+        (spy-on 'copilot--connection-alivep :and-return-value t)
+        (spy-on 'jsonrpc--async-request-1)
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--conversation-id "conv-1"
+                      copilot-chat--conversation-connection 'server-1))
+              (expect (copilot-chat-compact) :to-throw 'user-error)
+              (expect 'jsonrpc--async-request-1 :not :to-have-been-called))
+          (kill-buffer buf))))
+
     (it "sends conversation/compress and reports the turn count on success"
       (let ((buf (get-buffer-create copilot-chat--buffer-name))
             (captured nil))
@@ -2637,6 +2652,141 @@
                            :conversationId)
                 :to-equal "conv-1")
         (expect copilot-chat--active-buffers :to-be nil))))
+
+  (describe "server restarts"
+    ;; `copilot-diagnose', a crash or an auto-restart replaces the
+    ;; connection; nothing the old server knew survives it.
+    :var (captured)
+    (before-each
+      (when (get-buffer copilot-chat--buffer-name)
+        (kill-buffer copilot-chat--buffer-name))
+      (setq captured nil)
+      (spy-on 'display-buffer)
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc-notify)
+      (spy-on 'jsonrpc--async-request-1
+              :and-call-fake
+              (lambda (_conn method params &rest args)
+                (push (list method params args) captured)
+                (list 1))))
+
+    (after-each
+      (when (get-buffer copilot-chat--buffer-name)
+        (kill-buffer copilot-chat--buffer-name)))
+
+    (defun copilot-chat-test--answer (question answer)
+      "Ask QUESTION in a new chat and have the server answer ANSWER."
+      (with-temp-buffer (copilot-chat question))
+      (let* ((create (assq 'conversation/create captured))
+             (token (plist-get (nth 1 create) :workDoneToken)))
+        (copilot-chat--handle-progress
+         (list :token token
+               :value '(:kind "begin" :conversationId "conv-old"
+                              :turnId "turn-old")))
+        (copilot-chat--handle-progress
+         (list :token token :value (list :kind "report" :reply answer)))
+        (copilot-chat--handle-progress (list :token token :value '(:kind "end")))
+        (funcall (plist-get (nth 2 create) :success-fn)
+                 '(:conversationId "conv-old" :turnId "turn-old"))))
+
+    (it "starts a new conversation that replays the transcript"
+      (let ((copilot-chat--active-buffers nil)
+            (copilot-chat--server nil)
+            (copilot--connection 'server-1))
+        (copilot-chat-test--answer "q1" "a1")
+        (setq copilot--connection 'server-2
+              captured nil)
+        (with-temp-buffer (copilot-chat "q2"))
+        (expect (mapcar #'car captured) :not :to-contain 'conversation/turn)
+        (expect (plist-get (nth 1 (assq 'conversation/create captured)) :turns)
+                :to-equal [(:request "q1" :response "a1")
+                           (:request "q2" :response "" :turnId "")])
+        (with-current-buffer copilot-chat--buffer-name
+          (expect (buffer-string) :to-match "a1"))))
+
+    (it "starts a new conversation after the server crashed"
+      ;; The dead connection is still `copilot--connection' until the next
+      ;; request starts a new server.
+      (let ((copilot-chat--active-buffers nil)
+            (copilot-chat--server nil)
+            (copilot--connection 'server-1))
+        (copilot-chat-test--answer "q1" "a1")
+        (spy-on 'copilot--connection-alivep :and-return-value nil)
+        (spy-on 'copilot--start-server
+                :and-call-fake (lambda () (setq copilot--connection 'server-2)))
+        (setq captured nil)
+        (with-temp-buffer (copilot-chat "q2"))
+        (expect (mapcar #'car captured) :not :to-contain 'conversation/turn)
+        (expect (mapcar #'car captured) :to-contain 'conversation/create)))
+
+    (it "retries in a new conversation without the exchange it replaces"
+      (let ((copilot-chat--active-buffers nil)
+            (copilot-chat--server nil)
+            (copilot--connection 'server-1))
+        (copilot-chat-test--answer "q1" "a1")
+        (setq copilot--connection 'server-2
+              captured nil)
+        (with-current-buffer copilot-chat--buffer-name
+          (copilot-chat-retry))
+        (expect (mapcar #'car captured) :not :to-contain 'conversation/turnDelete)
+        (expect (plist-get (nth 1 (assq 'conversation/create captured)) :turns)
+                :to-equal [(:request "q1" :response "" :turnId "")])))
+
+    (it "keeps what it cached from the request that started the server"
+      (let ((copilot-chat--server nil)
+            (copilot-chat--modes nil)
+            (copilot--connection nil))
+        (spy-on 'copilot--connection-alivep
+                :and-call-fake (lambda () copilot--connection))
+        (spy-on 'copilot--start-server
+                :and-call-fake (lambda () (setq copilot--connection 'server-1)))
+        (spy-on 'jsonrpc-request
+                :and-return-value (vector (list :id "m" :name "m" :kind "Ask")))
+        (copilot-chat--available-modes)
+        (copilot-chat--available-modes)
+        (expect 'jsonrpc-request :to-have-been-called-times 1)))
+
+    (it "forgets what it cached from the old server"
+      (let ((copilot-chat--server nil)
+            (copilot-chat--modes nil)
+            (copilot-chat--templates nil)
+            (copilot-chat--mcp-servers nil)
+            (copilot-mcp-servers nil)
+            (copilot--connection 'server-1))
+        (spy-on 'jsonrpc-request
+                :and-call-fake
+                (lambda (conn method &rest _)
+                  (let ((id (format "%s %s" conn method)))
+                    (pcase method
+                      ('conversation/modes
+                       (vector (list :id id :name id :kind "Ask")))
+                      ('conversation/templates
+                       (vector (list :id id :scopes ["chat-panel"])))
+                      ('copilot/models
+                       (vector (list :id id :isChatDefault t
+                                     :scopes ["chat-panel"])))))))
+        (copilot-chat--available-modes)
+        (copilot-chat--chat-templates)
+        (copilot-chat--default-model)
+        (copilot-chat--handle-mcp-tools
+         (list :servers (vector (list :name "old-mcp" :status "running"))))
+        (setq copilot--connection 'server-2)
+        (expect (plist-get (car (copilot-chat--available-modes)) :id)
+                :to-equal "server-2 conversation/modes")
+        (expect (plist-get (car (copilot-chat--chat-templates)) :id)
+                :to-equal "server-2 conversation/templates")
+        (expect (copilot-chat--default-model)
+                :to-equal "server-2 copilot/models")
+        (copilot-chat-list-mcp-tools)
+        (with-current-buffer copilot-chat--mcp-buffer-name
+          (expect (buffer-string) :not :to-match "old-mcp"))
+        ;; What the new server reports is kept, of course.
+        (copilot-chat--handle-mcp-tools
+         (list :servers (vector (list :name "new-mcp" :status "running"))))
+        (copilot-chat-list-mcp-tools)
+        (with-current-buffer copilot-chat--mcp-buffer-name
+          (expect (buffer-string) :to-match "new-mcp"))
+        (kill-buffer copilot-chat--mcp-buffer-name))))
 
   ;;
   ;; Tool definitions
@@ -6594,6 +6744,23 @@
               (with-current-buffer buf (copilot-chat-mode))
               (expect (with-current-buffer buf (copilot-chat-thumbs-up))
                       :to-throw 'user-error))
+          (kill-buffer buf))))
+
+    (it "errors when the turn was answered by a server that has restarted since"
+      (let ((buf (get-buffer-create "*copilot-chat-test-rate-stale*"))
+            (copilot--connection 'server-2))
+        (unwind-protect
+            (progn
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--current-turn-id "turn-9"
+                      copilot-chat--conversation-id "conv-1"
+                      copilot-chat--conversation-connection 'server-1))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'jsonrpc--async-request-1)
+              (expect (with-current-buffer buf (copilot-chat-thumbs-up))
+                      :to-throw 'user-error)
+              (expect 'jsonrpc--async-request-1 :not :to-have-been-called))
           (kill-buffer buf))))))
 
 ;;; copilot-chat-test.el ends here

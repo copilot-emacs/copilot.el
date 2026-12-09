@@ -340,6 +340,11 @@ faces; the underlying `header-line' face still applies on its own."
 (defvar-local copilot-chat--conversation-id nil
   "Current conversation UUID.")
 
+(defvar-local copilot-chat--conversation-connection nil
+  "The server connection the conversation was created on, or nil.
+A conversation dies with its server: after a restart (or a crash) the
+new server has never heard of it, so the chat starts a new one.")
+
 (defvar-local copilot-chat--current-turn-id nil
   "Server id of the turn answering `copilot-chat--last-request', or nil.
 Cleared when a request is sent and set once the server names its turn,
@@ -542,6 +547,7 @@ session, even one that finds no model.  A failed one (say, a freshly
 started server timing out while it fetches its model list) is not: it is
 retried once `copilot-chat--model-retry-delay' seconds have passed,
 instead of leaving chat without a model for the rest of the session."
+  (copilot-chat--sync-server)
   (when (and (not copilot-chat--model-resolved)
              (not (and copilot-chat--model-retry-time
                        (< (float-time) copilot-chat--model-retry-time)))
@@ -600,6 +606,7 @@ Query `conversation/modes' at most once per session and cache a
 successful result.  A successful query that yields no modes falls back
 to the built-in modes.  A failed query returns nil and is not cached, so
 it can be retried once the connection is up."
+  (copilot-chat--sync-server)
   (or copilot-chat--modes
       (setq copilot-chat--modes
             (condition-case err
@@ -2032,6 +2039,9 @@ reported set is not warned about repeatedly for the same failure.")
   "Handle a `copilot/mcpTools' notification MSG.
 Cache the server snapshots and warn once about any newly failed server,
 which the language server otherwise reports only silently."
+  ;; Sync first, so a snapshot from a new server isn't dropped as stale
+  ;; the next time anything checks.
+  (copilot-chat--sync-server)
   (setq copilot-chat--mcp-servers (append (plist-get msg :servers) nil))
   (dolist (server copilot-chat--mcp-servers)
     (let ((name (plist-get server :name))
@@ -2069,6 +2079,7 @@ which the language server otherwise reports only silently."
   "Display the MCP servers and tools currently available to Copilot.
 Servers are configured via `copilot-mcp-servers'."
   (interactive)
+  (copilot-chat--sync-server)
   (let ((buf (get-buffer-create copilot-chat--mcp-buffer-name)))
     (with-current-buffer buf
       (let ((inhibit-read-only t))
@@ -2341,7 +2352,10 @@ of MESSAGE, so the new conversation picks up the saved context."
             ;; it the conversation id.
             :timeout nil)))
       (with-current-buffer chat-buf
-        (setq copilot-chat--request-id req-id)))))
+        (setq copilot-chat--request-id req-id
+              ;; The request went to whatever server is up now, having
+              ;; started one if need be.
+              copilot-chat--conversation-connection copilot--connection)))))
 
 (defun copilot-chat--send-turn (message)
   "Send a follow-up MESSAGE in the current conversation."
@@ -2382,6 +2396,47 @@ of MESSAGE, so the new conversation picks up the saved context."
                ;; As with `conversation/create', the reply waits for the
                ;; whole turn.
                :timeout nil))))))
+
+(defun copilot-chat--conversation-stale-p ()
+  "Return non-nil when the chat's conversation died with its server.
+That is when the server it was created on has since been shut down,
+crashed or been replaced by a restart, so the running server has never
+heard of it."
+  (and copilot-chat--conversation-id
+       copilot-chat--conversation-connection
+       (not (and (eq copilot-chat--conversation-connection copilot--connection)
+                 (copilot--connection-alivep)))))
+
+(defun copilot-chat--drop-stale-conversation (turns)
+  "Give up on the chat's conversation, which died with its server.
+The next message starts a new conversation that replays TURNS, a list
+of (REQUEST . RESPONSE) pairs, so Copilot keeps the context."
+  (copilot--log 'info
+                "The server restarted; continuing the chat in a new conversation")
+  (setq copilot-chat--conversation-id nil
+        copilot-chat--current-turn-id nil
+        copilot-chat--restored-turns turns))
+
+(defun copilot-chat--send-message (message)
+  "Send MESSAGE from the current chat buffer.
+Send it as a follow-up turn of the conversation, or start a new
+conversation when there is none, or when the old one died with its
+server; the new conversation then replays the transcript so far."
+  (let ((chat-buf (current-buffer)))
+    (copilot-chat--sync-server)
+    (when (copilot-chat--conversation-stale-p)
+      (copilot-chat--drop-stale-conversation copilot-chat--turns))
+    (if copilot-chat--conversation-id
+        (copilot-chat--send-turn message)
+      (copilot-chat--create
+       message
+       (lambda (result)
+         (when (buffer-live-p chat-buf)
+           (with-current-buffer chat-buf
+             (setq copilot-chat--conversation-id
+                   (plist-get result :conversationId))
+             (setq copilot-chat--current-turn-id
+                   (plist-get result :turnId)))))))))
 
 (defun copilot-chat--destroy (&optional buffer)
   "Destroy the conversation of the chat BUFFER.
@@ -3692,9 +3747,17 @@ for editing before it is re-sent."
     (user-error "Copilot Chat: No active conversation"))
   (let ((msg (if edit
                  (read-string "Copilot Chat (retry): " copilot-chat--last-request)
-               copilot-chat--last-request)))
+               copilot-chat--last-request))
+        (recorded (and copilot-chat--turns
+                       (equal (car (car (last copilot-chat--turns)))
+                              copilot-chat--last-request))))
     (when (string-empty-p msg)
       (user-error "Copilot Chat: Empty message"))
+    ;; A conversation that died with its server is replaced by one that
+    ;; replays the transcript, minus the exchange being regenerated.
+    (when (copilot-chat--conversation-stale-p)
+      (copilot-chat--drop-stale-conversation
+       (if recorded (butlast copilot-chat--turns) copilot-chat--turns)))
     ;; Remove the dead server turn (best effort) so the conversation does
     ;; not accumulate one; it must never wedge the retry.
     (copilot-chat--delete-turn copilot-chat--current-turn-id)
@@ -3704,11 +3767,9 @@ for editing before it is re-sent."
     (setq copilot-chat--retry-pending
           (list :start (copy-marker (or copilot-chat--last-prompt-start
                                         (point-max)))
-                :recorded (and copilot-chat--turns
-                               (equal (car (car (last copilot-chat--turns)))
-                                      copilot-chat--last-request))))
+                :recorded recorded))
     (copilot-chat--insert-prompt msg)
-    (copilot-chat--send-turn msg)))
+    (copilot-chat--send-message msg)))
 
 (defun copilot-chat--rate (rating)
   "Send RATING for the current turn to the server as feedback.
@@ -3721,6 +3782,8 @@ connection is down."
     (user-error "Copilot Chat: No response to rate yet"))
   (unless (copilot--connection-alivep)
     (user-error "Copilot Chat: Not connected to the Copilot server"))
+  (when (copilot-chat--conversation-stale-p)
+    (user-error "Copilot Chat: The server has restarted since that response"))
   (message "Copilot Chat: %s"
            (if (> rating 0) "Sent positive feedback" "Sent negative feedback"))
   ;; Keep the request as the tail form so its id is the return value,
@@ -3964,17 +4027,7 @@ Otherwise, create a new conversation."
     (display-buffer chat-buf)
     (with-current-buffer chat-buf
       (copilot-chat--insert-prompt message)
-      (if copilot-chat--conversation-id
-          (copilot-chat--send-turn message)
-        (copilot-chat--create
-         message
-         (lambda (result)
-           (when (buffer-live-p chat-buf)
-             (with-current-buffer chat-buf
-               (setq copilot-chat--conversation-id
-                     (plist-get result :conversationId))
-               (setq copilot-chat--current-turn-id
-                     (plist-get result :turnId))))))))))
+      (copilot-chat--send-message message))))
 
 ;;;###autoload
 (defun copilot-chat-send (message)
@@ -3990,17 +4043,7 @@ When called interactively, prompt for the message."
       (when copilot-chat--streaming-p
         (user-error "Copilot Chat: A response is currently being streamed"))
       (copilot-chat--insert-prompt message)
-      (if copilot-chat--conversation-id
-          (copilot-chat--send-turn message)
-        (copilot-chat--create
-         message
-         (lambda (result)
-           (when (buffer-live-p chat-buf)
-             (with-current-buffer chat-buf
-               (setq copilot-chat--conversation-id
-                     (plist-get result :conversationId))
-               (setq copilot-chat--current-turn-id
-                     (plist-get result :turnId))))))))))
+      (copilot-chat--send-message message))))
 
 ;;;###autoload
 (defun copilot-chat-compose ()
@@ -4135,12 +4178,39 @@ The answer streams into the regular chat buffer."
   "Cached slash-command templates from `conversation/templates'.
 The set is static per session, so it is fetched once.")
 
+(defvar copilot-chat--server nil
+  "The server connection the chat's cached server state came from.
+See `copilot-chat--sync-server'.")
+
+(defun copilot-chat--sync-server ()
+  "Forget the chat state cached from a server that is no longer running.
+Chat modes, slash-command templates, the resolved default model and the
+MCP snapshot all come from one server process, and the server that
+replaces it after a restart (`copilot-diagnose', a crash) may well
+disagree.  Called wherever they are read, it drops them all once the
+connection is not the one they were cached from."
+  (cond
+   ((eq copilot-chat--server copilot--connection))
+   ;; Nothing was cached from a server before this one: whatever is
+   ;; cached came from the request that started it.
+   ((null copilot-chat--server)
+    (setq copilot-chat--server copilot--connection))
+   (t
+    (setq copilot-chat--server copilot--connection
+          copilot-chat--modes nil
+          copilot-chat--templates nil
+          copilot-chat--resolved-model nil
+          copilot-chat--model-resolved nil
+          copilot-chat--model-retry-time nil
+          copilot-chat--mcp-servers nil))))
+
 (defun copilot-chat--chat-templates ()
   "Return the server's slash-command templates for the chat.
 Filter to the scope matching the effective mode (`agent-panel' for an
 agent-kind mode, otherwise `chat-panel').  The server query is made at
 most once per session and cached; a failed query yields no templates
 rather than an error."
+  (copilot-chat--sync-server)
   (unless copilot-chat--templates
     (setq copilot-chat--templates
           (condition-case err
@@ -4256,6 +4326,9 @@ turns since the last compaction, which is reported but not an error."
         (user-error "Copilot Chat: A response is currently being streamed"))
       (unless (copilot--connection-alivep)
         (user-error "Copilot Chat: Not connected to the language server"))
+      (when (copilot-chat--conversation-stale-p)
+        (user-error "Copilot Chat: The conversation ended when the server \
+restarted; the next message starts a new one"))
       (let ((conv-id copilot-chat--conversation-id))
         (message "Copilot Chat: Compacting conversation...")
         (copilot--async-request

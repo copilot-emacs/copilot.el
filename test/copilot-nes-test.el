@@ -678,6 +678,7 @@ for text shown after it."
     (it "accepts a response with matching version and URI"
       (with-temp-buffer
         (setq-local copilot--line-bias 1)
+        (setq-local copilot--doc-version 5)
         (insert "hello world\n")
         (spy-on 'copilot-nes--display)
         (let* ((edit (list :text "planet"
@@ -687,6 +688,21 @@ for text shown after it."
                (response (list :edits (vector edit))))
           (copilot-nes--handle-response response "file:///test.el" 5)
           (expect 'copilot-nes--display :to-have-been-called))))
+
+    (it "rejects a response for a version the buffer has moved past"
+      (with-temp-buffer
+        (setq-local copilot--line-bias 1)
+        (setq-local copilot--doc-version 6)
+        (insert "hello world\n")
+        (spy-on 'copilot-nes--display)
+        (let* ((edit (list :text "planet"
+                           :range (list :start (list :line 0 :character 6)
+                                        :end (list :line 0 :character 11))
+                           :textDocument (list :uri "file:///test.el" :version 5)))
+               (response (list :edits (vector edit))))
+          ;; Sent at version 5, but the text changed while it was in flight.
+          (copilot-nes--handle-response response "file:///test.el" 5)
+          (expect 'copilot-nes--display :not :to-have-been-called))))
 
     (it "handles empty edits array"
       (with-temp-buffer
@@ -707,6 +723,7 @@ for text shown after it."
   (describe "copilot-nes--request"
     (before-each
       (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc-notify)
       (spy-on 'jsonrpc--async-request-1 :and-return-value '(1)))
 
     (it "records a failed request in the server log, not the echo area"
@@ -737,7 +754,50 @@ for text shown after it."
           (expect (with-current-buffer "*copilot-language-server-log*"
                     (buffer-string))
                   :to-match "timed out")
-          (kill-buffer "*copilot-language-server-log*")))))
+          (kill-buffer "*copilot-language-server-log*"))))
+
+    (it "drops a response for text that changed while it was in flight"
+      (with-temp-buffer
+        (setq-local copilot--line-bias 1)
+        (setq-local copilot--doc-version 5)
+        (insert "foo bar\nbaz qux\n")
+        (goto-char (point-min))
+        (copilot-nes--request)
+        (let ((success-fn (plist-get (nthcdr 3 (spy-calls-args-for
+                                                'jsonrpc--async-request-1 0))
+                                     :success-fn)))
+          (insert "XX")
+          (setq-local copilot--doc-version 6)
+          (copilot-nes--request)
+          ;; The first response, computed for version 5, arrives last.
+          (funcall success-fn
+                   (list :edits
+                         (vector (list :text "BAR"
+                                       :range (list :start (list :line 0 :character 4)
+                                                    :end (list :line 0 :character 7))
+                                       :textDocument (list :uri (copilot--get-uri)
+                                                           :version 5)))))
+          (expect copilot-nes--edit :to-be nil)
+          (expect copilot-nes--overlays :to-be nil))))
+
+    (it "cancels the request in flight when it sends a new one"
+      (with-temp-buffer
+        (copilot-nes--request)
+        (expect 'jsonrpc-notify :not :to-have-been-called)
+        (copilot-nes--request)
+        (expect 'jsonrpc-notify :to-have-been-called-with
+                copilot--connection '$/cancelRequest '(:id 1))))
+
+    (it "doesn't log the failure of a request it cancelled"
+      (with-temp-buffer
+        (copilot-nes--request)
+        (let ((error-fn (plist-get (nthcdr 3 (spy-calls-args-for
+                                              'jsonrpc--async-request-1 0))
+                                   :error-fn)))
+          (when (get-buffer "*copilot-language-server-log*")
+            (kill-buffer "*copilot-language-server-log*"))
+          (funcall error-fn '(:code -32800 :message "Request cancelled"))
+          (expect (get-buffer "*copilot-language-server-log*") :to-be nil)))))
 
   ;;
   ;; Server version check

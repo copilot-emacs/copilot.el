@@ -637,14 +637,15 @@ nil when no version can be determined."
            (funcall error-callback (string-trim-right status)))))
      nil t)))
 
-(defun copilot--npm-registry-info ()
-  "Fetch package metadata from the npm registry.
-Return a plist with `:version' and `:tarball' keys."
+(defun copilot--npm-registry-info (package)
+  "Fetch the metadata of PACKAGE from the npm registry.
+Ask for `copilot-lsp-server-version', or the latest version when that
+is nil.  Return a plist with `:version' and `:tarball' keys."
   (let* ((url (if copilot-lsp-server-version
                   (format "https://registry.npmjs.org/%s/%s"
-                          copilot-server-package-name copilot-lsp-server-version)
+                          package copilot-lsp-server-version)
                 (format "https://registry.npmjs.org/%s/latest"
-                        copilot-server-package-name)))
+                        package)))
          (buf (url-retrieve-synchronously url t)))
     (unless buf
       (error "Failed to fetch package info from %s" url))
@@ -658,7 +659,10 @@ Return a plist with `:version' and `:tarball' keys."
                  (version (plist-get data :version))
                  (tarball (plist-get (plist-get data :dist) :tarball)))
             (unless version
-              (error "Could not determine package version from npm registry"))
+              ;; For a missing version the registry answers with a
+              ;; JSON string such as "version not found: 1.350.0".
+              (error "Could not determine the version of %s from the npm registry%s"
+                     package (if (stringp data) (format ": %s" data) "")))
             (unless tarball
               (error "Could not determine tarball URL from npm registry"))
             (list :version version :tarball tarball)))
@@ -669,23 +673,29 @@ Return a plist with `:version' and `:tarball' keys."
   (unless (executable-find "tar")
     (error "Cannot install the native server: `tar' is required to extract the package"))
   (let* ((platform (copilot--native-platform))
+         ;; The binary ships in a package per platform, such as
+         ;; @github/copilot-language-server-darwin-arm64; the main
+         ;; package stopped carrying them under native/ in 1.365.0.
+         (package (format "%s-%s" copilot-server-package-name platform))
+         ;; Unpacked where npm puts the main package, so that
+         ;; `copilot--install-dir-version' finds its package.json.
          (pkg-dir (file-name-concat copilot-install-dir "lib" "node_modules"
                                     "@github" "copilot-language-server"))
          (bin-dir (file-name-concat copilot-install-dir "bin"))
          (binary-name (copilot--native-binary-name))
-         (native-binary (file-name-concat pkg-dir "native" platform binary-name))
+         (native-binary (file-name-concat pkg-dir binary-name))
          (target-binary (if (eq system-type 'windows-nt)
                             (file-name-concat copilot-install-dir binary-name)
                           (file-name-concat bin-dir binary-name))))
     (message "Copilot: Detected platform %s" platform)
     (message "Copilot: Fetching package info from npm registry...")
-    (let* ((registry-info (copilot--npm-registry-info))
+    (let* ((registry-info (copilot--npm-registry-info package))
            (version (plist-get registry-info :version))
            (tarball-url (plist-get registry-info :tarball))
            (tarball-file (make-temp-file "copilot-server" nil ".tar.gz")))
       (unwind-protect
           (progn
-            (message "Copilot: Downloading %s v%s..." copilot-server-package-name version)
+            (message "Copilot: Downloading %s v%s..." package version)
             (url-copy-file tarball-url tarball-file t)
             (make-directory pkg-dir 'parents)
             (message "Copilot: Extracting package...")
@@ -711,7 +721,8 @@ Return a plist with `:version' and `:tarball' keys."
               (error "Native binary not found at %s (platform %s may not be supported)"
                      native-binary platform))
             (make-directory (file-name-directory target-binary) 'parents)
-            (copy-file native-binary target-binary t)
+            ;; Move rather than copy: the binary is well over 100MB.
+            (rename-file native-binary target-binary t)
             (set-file-modes target-binary #o755)
             (message "Copilot: Successfully installed %s v%s (native %s)"
                      copilot-server-package-name version platform))

@@ -191,6 +191,24 @@
           (expect (getenv "PATH")
                   :to-equal (concat node-dir path-separator "/opt/tools/bin"))))))
 
+  (describe "copilot--connection-alivep"
+    (it "is nil when there is no connection"
+      (let ((copilot--connection nil))
+        (expect (copilot--connection-alivep) :to-be nil)))
+
+    (it "is nil once the server has exited, even cleanly"
+      (let ((copilot--connection 'conn))
+        (spy-on 'jsonrpc--process :and-return-value 'proc)
+        (spy-on 'process-live-p :and-return-value nil)
+        (spy-on 'process-exit-status :and-return-value 0)
+        (expect (copilot--connection-alivep) :to-be nil)))
+
+    (it "is non-nil while the server runs"
+      (let ((copilot--connection 'conn))
+        (spy-on 'jsonrpc--process :and-return-value 'proc)
+        (spy-on 'process-live-p :and-return-value t)
+        (expect (copilot--connection-alivep) :to-be-truthy))))
+
   (describe "copilot--request"
     (it "sends empty object when params is nil"
       (let ((sent-params nil))

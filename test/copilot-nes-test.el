@@ -779,6 +779,19 @@ for text shown after it."
       (spy-on 'jsonrpc-notify)
       (spy-on 'jsonrpc--async-request-1 :and-return-value '(1)))
 
+    (it "opens the document before asking about it"
+      (with-temp-buffer
+        (insert "hello\n")
+        (setq-local copilot-mode t)
+        (let ((copilot--opened-buffers nil)
+              (copilot--connection t))
+          (copilot-nes--request)
+          (expect (mapcar (lambda (call) (nth 1 call))
+                          (spy-calls-all-args 'jsonrpc-notify))
+                  :to-contain 'textDocument/didOpen)
+          (expect (memq (current-buffer) copilot--opened-buffers)
+                  :to-be-truthy))))
+
     (it "records a failed request in the server log, not the echo area"
       (with-temp-buffer
         (insert "hello\n")

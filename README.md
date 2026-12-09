@@ -200,6 +200,8 @@ github-copilot layer.
 
 After installing the package, run `M-x copilot-install-server` to install the language server, then `M-x copilot-login` to authenticate. You can verify everything works with `M-x copilot-diagnose` (`NotAuthorized` means you don't have a valid subscription).
 
+`copilot-install-server` puts the server in `copilot-install-dir` (`.cache/copilot` in your `user-emacs-directory` by default), but that's the last place copilot.el looks for it. It first takes `copilot-server-executable` if that's an absolute path to an existing file, then looks the name (`copilot-language-server` by default) up on `exec-path`. A server installed by Homebrew, Nix or `npm install -g` therefore wins over the managed one, and `copilot-reinstall-server` won't upgrade it. Upgrade it with whatever installed it, or set `copilot-server-executable` to the full path of the binary you want.
+
 ## Configuration
 
 ### Completion trigger
@@ -376,7 +378,7 @@ NES predicts the next edit you'll want to make anywhere in the file, based on yo
 
 > [!NOTE]
 >
-> NES requires `copilot-language-server` version 1.434.0 or newer. Run `M-x copilot-reinstall-server` to upgrade if needed.
+> NES requires `copilot-language-server` version 1.434.0 or newer. Run `M-x copilot-reinstall-server` to upgrade if needed (a server found on your `PATH` has to be upgraded by whatever installed it, see [Installation](#installation)).
 
 `copilot-nes-mode` works alongside `copilot-mode` and relies on it to start and sync the language server. Enable both in the buffer; on its own `copilot-nes-mode` does not produce any suggestions (it will tell you so when enabled without `copilot-mode`).
 

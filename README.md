@@ -99,7 +99,12 @@ Clone this repository, make sure the dependencies listed in [Requirements](#requ
 ```elisp
 (add-to-list 'load-path "/path/to/copilot.el")
 (require 'copilot)
+(require 'copilot-chat)
+(require 'copilot-nes)
+(require 'copilot-menu)
 ```
+
+There are no autoloads in a manual install, so chat, NES and the menu have to be loaded explicitly. Drop the ones you don't use.
 
 ### Doom Emacs
 

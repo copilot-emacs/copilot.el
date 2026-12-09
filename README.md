@@ -627,11 +627,20 @@ A few commonly tweaked variables:
 | `textDocument/inlineCompletion` | Supported | Core completion mechanism |
 | `workspace/executeCommand` | Supported | Executes server-side commands on accept |
 | `signInInitiate` / `signInConfirm` / `checkStatus` / `signOut` | Supported | Authentication flow |
-| `copilot/models` | Supported | Lists available completion models |
+| `copilot/models` | Supported | Lists available completion and chat models |
+| `copilot/setModelPolicy` | Supported | Enables a policy-locked chat model |
+| `copilot/byok/*` | Supported | BYOK keys, models, and custom providers (`saveApiKey`, `deleteApiKey`, `saveModel`, `deleteModel`, `listModels`, `saveCustomProviderConfig`, `listCustomProviderConfigs`) |
 | `getPanelCompletions` | Supported | Multiple suggestions in a panel buffer |
 | `conversation/create` | Supported | Start a new chat conversation |
 | `conversation/turn` | Supported | Send a follow-up chat message |
+| `conversation/turnDelete` | Supported | Drop a turn before regenerating it (`copilot-chat-retry`) |
 | `conversation/destroy` | Supported | End a chat conversation |
+| `conversation/rating` | Supported | Good/bad feedback on a response |
+| `conversation/compress` | Supported | Summarize a long conversation (`copilot-chat-compact`) |
+| `conversation/templates` | Supported | Slash commands offered by `C-c /` |
+| `conversation/modes` | Supported | Chat modes offered by `copilot-chat-select-mode` |
+| `conversation/registerTools` | Supported | Registers copilot.el's own agent-mode tools |
+| `git/commitGenerate` | Supported | Commit messages (`copilot-chat-insert-commit-message`) |
 | `copilot/codeReview/reviewChanges` | Supported | Native code review of the uncommitted changes |
 | `copilot/codeReview/reviewSnippets` | Supported | Native code review of a selection |
 | `textDocument/copilotInlineEdit` | Supported | Next Edit Suggestions (NES) |
@@ -651,7 +660,7 @@ A few commonly tweaked variables:
 | `textDocument/didShowInlineEdit` | Supported | Telemetry when NES overlay is displayed |
 | `workspace/didChangeConfiguration` | Supported | Sent on settings change |
 | `workspace/didChangeWorkspaceFolders` | Supported | Dynamic workspace roots |
-| `$/cancelRequest` | Supported | Cancels stale completion requests |
+| `$/cancelRequest` | Supported | Cancels stale completion requests and stopped chat replies |
 | `textDocument/didSave` | Not yet | |
 | `notebookDocument/*` | Not yet | |
 
@@ -662,6 +671,11 @@ A few commonly tweaked variables:
 | `window/showMessageRequest` | Supported | Prompts via `completing-read` |
 | `window/showDocument` | Supported | Opens URIs in browser or Emacs |
 | `conversation/context` | Supported | Provides editor context for chat |
+| `conversation/invokeClientToolConfirmation` | Supported | Agent-mode tool confirmation prompt |
+| `conversation/invokeClientTool` | Supported | Runs copilot.el's own tools (`run_in_terminal`, `create_file`, `get_errors`, `fetch_web_page`) |
+| `workspace/findFiles` / `workspace/findTextInFiles` | Supported | Agent-mode workspace search via ripgrep |
+| `workspace/readFile` / `workspace/readDirectory` | Supported | Agent-mode file and directory reads |
+| `copilot/watchedFiles` | Supported | Workspace file list for semantic search |
 | `copilot/codingAgentMessage` | Supported | Cloud coding agent updates, logged to `*copilot-coding-agent*` |
 
 ### Server-to-Client Notifications
@@ -670,8 +684,12 @@ A few commonly tweaked variables:
 |--------|--------|-------|
 | `window/logMessage` | Supported | Logged to `*copilot-language-server-log*` |
 | `didChangeStatus` | Supported | Shown in mode-line |
-| `$/progress` | Supported | Progress shown in mode-line |
+| `$/progress` | Supported | Progress shown in mode-line, and streamed chat replies |
 | `PanelSolution` / `PanelSolutionsDone` | Supported | Panel completion results |
+| `copilot/quotaChange` | Supported | Usage quota, shown by `copilot-quota` |
+| `copilot/quotaWarning` | Supported | Quota warnings, echoed as messages |
+| `copilot/ipCodeCitation` | Supported | Public code references (`copilot-list-code-references`) |
+| `copilot/mcpTools` | Supported | MCP server status (`copilot-chat-list-mcp-tools`) |
 
 Extensible via `copilot-on-request` and `copilot-on-notification` for any messages not handled above.
 

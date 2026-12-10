@@ -53,6 +53,7 @@
 - Let `copilot-lsp-settings`, `copilot-mcp-servers` and `copilot-completion-model` be set before copilot.el loads (with `setq` or use-package's `:custom`), which failed with `void-function copilot--connection-alivep`. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Register the agent's client tools before an agent turn rather than when the server answers the request that started the conversation, which it does only once the turn is over, so the first agent turn ran without `create_file`, `run_in_terminal` and the other client tools, and a conversation switched to agent mode never got them. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Send the current file with the first message of a chat, as follow-ups already did: newer servers take it from the request instead of asking for it, so the first answer couldn't see the file. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
+- Keep the underscores in words like `is_prime` in Copilot Chat with the markdown frontend, which took them for emphasis markers, hid them and set the text between them in italics. ([#563](https://github.com/copilot-emacs/copilot.el/pull/563))
 
 ## 0.10.1 (2026-12-09)
 

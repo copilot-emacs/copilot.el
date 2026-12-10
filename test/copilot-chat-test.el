@@ -2243,10 +2243,9 @@
             (expect (text-properties-at 0 (cdr turn)) :to-be nil))))
 
       (it "pins the restored root so later saves target the same file"
-        (let ((copilot-chat-history-directory history-dir)
-              (copilot-chat-save-history t)
-              (project-file (expand-file-name (concat (sha1 "/proj/") ".eld")
-                                              history-dir)))
+        (let* ((copilot-chat-history-directory history-dir)
+               (copilot-chat-save-history t)
+               (project-file (copilot-chat--history-file "/proj/")))
           (unwind-protect
               (progn
                 (write-region "(:version 1 :turns ((\"q\" . \"a\")))"
@@ -2341,9 +2340,7 @@
                          :value (list :kind "report" :reply "An editor.")))
                   (copilot-chat--handle-progress
                    (list :token "tok" :value (list :kind "end"))))
-                (let* ((file (expand-file-name
-                              (concat (sha1 "/tmp/project/") ".eld")
-                              history-dir))
+                (let* ((file (copilot-chat--history-file "/tmp/project/"))
                        (data (with-temp-buffer
                                (insert-file-contents file)
                                (read (current-buffer)))))
@@ -2353,6 +2350,27 @@
                   (expect (plist-get data :turns)
                           :to-equal '(("what is Emacs?" . "An editor.")))))
             (kill-buffer buf))))
+
+      (it "keeps one file for a project, named after its true name"
+        ;; So a history saved when roots were always resolved still is
+        ;; found from a project opened through a symlink.
+        (let ((dir (file-truename (make-temp-file "copilot-link" t)))
+              (copilot-chat-history-directory history-dir))
+          (unwind-protect
+              (progn
+                (make-directory (expand-file-name "real" dir))
+                (assume (ignore-errors
+                          (make-symbolic-link (expand-file-name "real" dir)
+                                              (expand-file-name "link" dir))
+                          t)
+                        "symlinks are not available")
+                (expect (copilot-chat--history-file
+                         (expand-file-name "link/" dir))
+                        :to-equal (expand-file-name
+                                   (concat (sha1 (expand-file-name "real/" dir))
+                                           ".eld")
+                                   history-dir)))
+            (delete-directory dir t))))
 
       (it "names the file \"global\" outside any workspace"
         (let ((copilot-chat-history-directory history-dir))
@@ -2382,8 +2400,7 @@
 
       (it "renders the transcript and stashes the turns without a server"
         (let ((copilot-chat-history-directory history-dir))
-          (with-temp-file (expand-file-name
-                           (concat (sha1 "/tmp/project/") ".eld") history-dir)
+          (with-temp-file (copilot-chat--history-file "/tmp/project/")
             (prin1 '(:version 1
                      :timestamp "2026-07-04T00:00:00+0000"
                      :workspace "/tmp/project/"
@@ -2410,8 +2427,7 @@
       (it "leaves a window showing the chat at the top of the transcript"
         (let ((copilot-chat-history-directory history-dir)
               (buf (get-buffer-create copilot-chat--buffer-name)))
-          (with-temp-file (expand-file-name
-                           (concat (sha1 "/tmp/project/") ".eld") history-dir)
+          (with-temp-file (copilot-chat--history-file "/tmp/project/")
             (prin1 '(:version 1
                      :timestamp "2026-07-04T00:00:00+0000"
                      :workspace "/tmp/project/"
@@ -2429,8 +2445,7 @@
       (it "renders the restored transcript with the org frontend"
         (let ((copilot-chat-history-directory history-dir)
               (copilot-chat-frontend 'org))
-          (with-temp-file (expand-file-name
-                           (concat (sha1 "/tmp/project/") ".eld") history-dir)
+          (with-temp-file (copilot-chat--history-file "/tmp/project/")
             (prin1 '(:version 1
                      :timestamp "2026-07-04T00:00:00+0000"
                      :workspace "/tmp/project/"
@@ -2453,15 +2468,13 @@
 
       (it "rejects a garbage history file with a user-error"
         (let ((copilot-chat-history-directory history-dir))
-          (with-temp-file (expand-file-name
-                           (concat (sha1 "/tmp/project/") ".eld") history-dir)
+          (with-temp-file (copilot-chat--history-file "/tmp/project/")
             (insert "((((not even elisp"))
           (expect (copilot-chat-restore) :to-throw 'user-error)))
 
       (it "rejects a well-formed file with the wrong shape"
         (let ((copilot-chat-history-directory history-dir))
-          (with-temp-file (expand-file-name
-                           (concat (sha1 "/tmp/project/") ".eld") history-dir)
+          (with-temp-file (copilot-chat--history-file "/tmp/project/")
             (prin1 '(:version 99 :turns "nope") (current-buffer)))
           (expect (copilot-chat-restore) :to-throw 'user-error))))
 
@@ -2554,8 +2567,7 @@
         (spy-on 'yes-or-no-p :and-return-value t)
         (spy-on 'message)
         (let* ((copilot-chat-history-directory history-dir)
-               (file (expand-file-name (concat (sha1 "/tmp/project/") ".eld")
-                                       history-dir)))
+               (file (copilot-chat--history-file "/tmp/project/")))
           (with-temp-file file
             (prin1 '(:version 1 :turns (("q" . "a"))) (current-buffer)))
           (copilot-chat-clear-history)
@@ -2565,8 +2577,7 @@
         (spy-on 'copilot--workspace-root :and-return-value "/tmp/project/")
         (spy-on 'yes-or-no-p :and-return-value nil)
         (let* ((copilot-chat-history-directory history-dir)
-               (file (expand-file-name (concat (sha1 "/tmp/project/") ".eld")
-                                       history-dir)))
+               (file (copilot-chat--history-file "/tmp/project/")))
           (with-temp-file file
             (prin1 '(:version 1 :turns (("q" . "a"))) (current-buffer)))
           (copilot-chat-clear-history)

@@ -1283,6 +1283,29 @@ guesses them from the mode's name.  Return nil when that gives none."
       (and (fboundp 'projectile-project-root)
            (projectile-project-root directory))))
 
+(defun copilot--root-spelled-as (root file)
+  "Return the directory ROOT spelled the way FILE's name spells it.
+The server tells which workspace folder holds a document by comparing
+their URIs, so a folder has to be spelled as the files in it are.  The
+root lookups don't agree on symlinks: Projectile resolves them,
+project.el's VC backend keeps the spelling of the directory it was asked
+about.  FILE may also name a directory.  Return ROOT itself when FILE
+isn't in it."
+  (let ((root (file-name-as-directory (expand-file-name root)))
+        (file (expand-file-name file)))
+    (if (string-prefix-p root (file-name-as-directory file))
+        root
+      ;; Cut FILE where its path inside ROOT starts, when that path is
+      ;; spelled the same either way.
+      (let* ((true-root (file-name-as-directory (file-truename root)))
+             (true-file (file-truename file))
+             (inside (and (string-prefix-p true-root true-file)
+                          (substring true-file (length true-root)))))
+        (if (and inside (string-suffix-p inside file))
+            (file-name-as-directory
+             (substring file 0 (- (length file) (length inside))))
+          root)))))
+
 (defun copilot--workspace-root ()
   "Return the root directory of the current workspace, or nil.
 Only file-visiting buffers belong to a workspace; see
@@ -1293,7 +1316,7 @@ buffers from their directory."
                           ;; Cheap here: VC caches the backend per file.
                           (and (fboundp 'vc-root-dir)
                                (vc-root-dir)))))
-      (file-truename root))))
+      (copilot--root-spelled-as root buffer-file-name))))
 
 (defun copilot--directory-workspace-root (directory)
   "Return the root of the project containing DIRECTORY, or nil.
@@ -1308,7 +1331,7 @@ handled backend, so keep it off the completion path."
                                                (vc-responsible-backend
                                                 directory))))
                           (vc-call-backend backend 'root directory)))))
-    (file-truename root)))
+    (copilot--root-spelled-as root directory)))
 
 (defun copilot--buffer-workspace-root ()
   "Return the workspace root of the current buffer, file-visiting or not.

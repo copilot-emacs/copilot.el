@@ -1263,14 +1263,13 @@ Return the resulting `user-error' message string."
 
   (describe "copilot--directory-workspace-root"
     (before-each
-      (spy-on 'projectile-project-root :and-return-value nil)
-      (spy-on 'file-truename :and-call-fake #'identity))
+      (spy-on 'projectile-project-root :and-return-value nil))
 
     (it "returns the root of the project containing the directory"
       (spy-on 'project-current :and-return-value '(vc Git "/proj/"))
       (spy-on 'project-root :and-return-value "/proj/")
       (expect (copilot--directory-workspace-root "/proj/src/")
-              :to-equal "/proj/")
+              :to-equal (expand-file-name "/proj/"))
       (expect 'project-current :to-have-been-called-with nil "/proj/src/"))
 
     (it "falls back to the VC root of the directory itself"
@@ -1280,7 +1279,7 @@ Return the resulting `user-error' message string."
       (spy-on 'vc-responsible-backend :and-return-value 'Git)
       (spy-on 'vc-call-backend :and-return-value "/repo/")
       (expect (copilot--directory-workspace-root "/repo/src/")
-              :to-equal "/repo/")
+              :to-equal (expand-file-name "/repo/"))
       (expect 'vc-call-backend
               :to-have-been-called-with 'Git 'root "/repo/src/"))
 
@@ -1312,6 +1311,72 @@ Return the resulting `user-error' message string."
     (it "returns nil for non-file buffers"
       (with-temp-buffer
         (expect (copilot--workspace-root) :to-equal nil)))
+
+    (it "expands a root the backend abbreviates"
+      (spy-on 'copilot--project-root :and-return-value "~/proj/")
+      (with-temp-buffer
+        (setq buffer-file-name (expand-file-name "~/proj/a.py"))
+        (expect (copilot--workspace-root)
+                :to-equal (expand-file-name "~/proj/"))))
+
+    (it "takes the root as it is when it contains the file as spelled"
+      ;; The common case: nothing to resolve.
+      (spy-on 'copilot--project-root :and-return-value "/proj/")
+      (spy-on 'file-truename)
+      (with-temp-buffer
+        (setq buffer-file-name "/proj/src/a.py")
+        (expect (copilot--workspace-root) :to-equal (expand-file-name "/proj/"))
+        (expect 'file-truename :not :to-have-been-called)))
+
+    (describe "in a project reached through a symlink"
+      :var (dir)
+      (before-each
+        (setq dir (file-truename (make-temp-file "copilot-link" t)))
+        (make-directory (expand-file-name "real/proj" dir) t)
+        (assume (ignore-errors
+                  (make-symbolic-link (expand-file-name "real/proj" dir)
+                                      (expand-file-name "link" dir))
+                  t)
+                "symlinks are not available"))
+
+      (after-each
+        (delete-directory dir t))
+
+      (it "spells the root as the file is when the backend resolves the link"
+        ;; As Projectile does.
+        (spy-on 'copilot--project-root
+                :and-return-value (expand-file-name "real/proj/" dir))
+        (with-temp-buffer
+          (setq buffer-file-name (expand-file-name "link/a.py" dir))
+          (expect (copilot--workspace-root)
+                  :to-equal (expand-file-name "link/" dir))
+          (expect (copilot--get-relative-path) :to-equal "a.py")))
+
+      (it "keeps the link when the backend does"
+        ;; As project.el's VC backend does.
+        (spy-on 'copilot--project-root
+                :and-return-value (expand-file-name "link/" dir))
+        (with-temp-buffer
+          (setq buffer-file-name (expand-file-name "link/a.py" dir))
+          (expect (copilot--workspace-root)
+                  :to-equal (expand-file-name "link/" dir))))
+
+      (it "keeps a root that doesn't hold the file"
+        ;; E.g. after `cd' elsewhere in the file's buffer.
+        (make-directory (expand-file-name "other" dir))
+        (spy-on 'copilot--project-root
+                :and-return-value (expand-file-name "other/" dir))
+        (with-temp-buffer
+          (setq buffer-file-name (expand-file-name "link/a.py" dir))
+          (expect (copilot--workspace-root)
+                  :to-equal (expand-file-name "other/" dir))))
+
+      (it "spells a directory's root as the directory is"
+        (spy-on 'copilot--project-root
+                :and-return-value (expand-file-name "real/proj/" dir))
+        (expect (copilot--directory-workspace-root
+                 (expand-file-name "link/" dir))
+                :to-equal (expand-file-name "link/" dir))))
 
     (it "returns a directory when project is detected"
       (let ((temp-file (make-temp-file "copilot-test")))

@@ -2887,9 +2887,12 @@ restore, which pins the root itself) reuse it."
 
 (defun copilot-chat--history-file (root)
   "Return the chat history file for the workspace ROOT.
-One file per workspace root, named after the root's SHA-1 (or
-\"global\" when ROOT is nil), under `copilot-chat-history-directory'."
-  (expand-file-name (concat (if root (sha1 root) "global") ".eld")
+One file per workspace root, named after the SHA-1 of the root's true
+name (or \"global\" when ROOT is nil), under
+`copilot-chat-history-directory'.  A project reached through a symlink
+keeps one history, whichever way it was opened."
+  (expand-file-name (concat (if root (sha1 (file-truename root)) "global")
+                            ".eld")
                     copilot-chat-history-directory))
 
 (defun copilot-chat--save-history ()

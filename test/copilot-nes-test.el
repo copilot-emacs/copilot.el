@@ -45,7 +45,11 @@ for text shown after it."
 (describe "copilot-nes"
   (describe "loading"
     (it "provides the copilot-nes feature"
-      (expect (featurep 'copilot-nes) :to-be-truthy)))
+      (expect (featurep 'copilot-nes) :to-be-truthy))
+
+    (it "starts recording edits on servers started later"
+      (expect (memq #'copilot-nes--on-server-start copilot--server-started-hook)
+              :to-be-truthy)))
 
   ;;
   ;; Range conversion
@@ -632,6 +636,13 @@ for text shown after it."
         (expect copilot-nes--edit :to-equal nil)
         (expect copilot-nes--overlays :to-equal nil)))
 
+    (it "starts recording edits on a server that is already running"
+      (spy-on 'copilot-nes--start-recording)
+      (with-temp-buffer
+        (copilot-nes-mode 1)
+        (expect 'copilot-nes--start-recording :to-have-been-called)
+        (copilot-nes-mode -1)))
+
     (it "checks server version on activation"
       (with-temp-buffer
         (copilot-nes-mode 1)
@@ -896,6 +907,70 @@ for text shown after it."
         (copilot-nes-mode -1)
         (expect 'jsonrpc-notify :to-have-been-called-with
                 copilot--connection '$/cancelRequest '(:id 1)))))
+
+  ;;
+  ;; Recording edits from the start
+  ;;
+
+  (describe "copilot-nes--start-recording"
+    ;; The server records the edits NES predicts from only after its
+    ;; first NES request, which left the first edit unrecorded.
+    (before-each
+      (setq copilot--connection 'conn
+            copilot-nes--recording-connection nil)
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc--async-request-1 :and-return-value '(1)))
+
+    (after-each
+      (setq copilot--connection nil
+            copilot-nes--recording-connection nil))
+
+    (it "asks a new server about a document no buffer has"
+      (copilot-nes--start-recording)
+      (let ((args (spy-calls-args-for 'jsonrpc--async-request-1 0)))
+        (expect (nth 1 args) :to-equal 'textDocument/copilotInlineEdit)
+        (expect (plist-get (plist-get (nth 2 args) :textDocument) :uri)
+                :to-equal copilot-nes--start-recording-uri)))
+
+    (it "asks each server only once"
+      (copilot-nes--start-recording)
+      (copilot-nes--start-recording)
+      (expect (spy-calls-count 'jsonrpc--async-request-1) :to-equal 1))
+
+    (it "asks again once a new server replaces it"
+      (setq copilot-nes--recording-connection 'conn
+            copilot--connection 'new-conn)
+      (copilot-nes--start-recording)
+      (expect (spy-calls-count 'jsonrpc--async-request-1) :to-equal 1))
+
+    (it "records a failed request in the server log"
+      (spy-on 'copilot-nes--log)
+      (copilot-nes--start-recording)
+      (funcall (plist-get (nthcdr 3 (spy-calls-args-for
+                                     'jsonrpc--async-request-1 0))
+                          :error-fn)
+               '(:code -32603 :message "boom"))
+      (expect 'copilot-nes--log :to-have-been-called))
+
+    (it "does nothing without a running server"
+      (spy-on 'copilot--connection-alivep :and-return-value nil)
+      (copilot-nes--start-recording)
+      (expect 'jsonrpc--async-request-1 :not :to-have-been-called)))
+
+  (describe "copilot-nes--on-server-start"
+    (before-each
+      (spy-on 'copilot-nes--start-recording))
+
+    (it "starts recording on a new server when a buffer uses NES"
+      (with-temp-buffer
+        (setq-local copilot-nes-mode t)
+        (with-temp-buffer
+          (copilot-nes--on-server-start)))
+      (expect 'copilot-nes--start-recording :to-have-been-called))
+
+    (it "leaves a server alone when no buffer uses NES"
+      (copilot-nes--on-server-start)
+      (expect 'copilot-nes--start-recording :not :to-have-been-called)))
 
   ;;
   ;; Server version check

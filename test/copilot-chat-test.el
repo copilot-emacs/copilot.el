@@ -1257,6 +1257,32 @@
             (expect (memq 'markdown-inline-code-face faces)
                     :not :to-be-truthy)))))
 
+    (it "leaves underscores inside words alone"
+      (assume (require 'markdown-mode nil t) "markdown-mode is not available")
+      (with-current-buffer buf
+        (let ((inhibit-read-only t))
+          (insert "Write tests for is_prime in test_primes.py\n"))
+        (font-lock-ensure)
+        (goto-char (point-min))
+        (search-forward "is_prime")
+        (let* ((underscore (+ (match-beginning 0) 2))
+               (f (get-text-property (1+ underscore) 'face))
+               (faces (if (listp f) f (list f))))
+          (expect (get-text-property underscore 'invisible) :to-be nil)
+          (expect (memq 'markdown-italic-face faces) :not :to-be-truthy))))
+
+    (it "still renders emphasis with underscores around whole words"
+      (assume (require 'markdown-mode nil t) "markdown-mode is not available")
+      (with-current-buffer buf
+        (let ((inhibit-read-only t))
+          (insert "This is _really_ it\n"))
+        (font-lock-ensure)
+        (goto-char (point-min))
+        (search-forward "really")
+        (let* ((f (get-text-property (match-beginning 0) 'face))
+               (faces (if (listp f) f (list f))))
+          (expect (memq 'markdown-italic-face faces) :to-be-truthy))))
+
     (it "keeps a fenced code block native when it is refontified"
       (assume (require 'markdown-mode nil t) "markdown-mode is not available")
       (with-current-buffer buf

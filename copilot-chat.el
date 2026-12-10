@@ -3954,7 +3954,19 @@ place."
       (set-syntax-table table)
       (pcase-dolist (`(,var . ,value) locals)
         (set (make-local-variable var) value)))
+    (setq-local font-lock-fontify-region-function
+                #'copilot-chat--fontify-region-as-gfm)
     (font-lock-flush)))
+
+(defun copilot-chat--fontify-region-as-gfm (beg end &optional loudly)
+  "Fontify BEG..END as a `gfm-mode' buffer would be.
+`markdown-mode' keeps GitHub's emphasis rules, which leave underscores
+inside words such as `is_prime' alone, for buffers derived from
+`gfm-mode'.  The chat buffer borrows GFM font-lock without deriving
+from it, so pass it off as one while fontifying.  LOUDLY is passed on
+to `font-lock-default-fontify-region'."
+  (let ((major-mode 'gfm-mode))
+    (font-lock-default-fontify-region beg end loudly)))
 
 (defun copilot-chat--org-outline-level ()
   "Return the outline level of the Org heading at point.

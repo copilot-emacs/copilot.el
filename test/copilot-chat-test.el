@@ -1685,6 +1685,33 @@
                       :to-equal [(:uri "file:///proj/" :name "proj")]))
           (kill-buffer buf))))
 
+    (it "names the current file, which newer servers read only from the request"
+      (let ((captured-params nil)
+            (src (get-buffer-create "*copilot-chat-test-source*"))
+            (buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (progn
+              (with-current-buffer src
+                (setq buffer-file-name "/proj/fib.py")
+                (insert "def fib(n): pass\n"))
+              (with-current-buffer buf
+                (copilot-chat-mode)
+                (setq copilot-chat--source-buffer src))
+              (spy-on 'copilot--connection-alivep :and-return-value t)
+              (spy-on 'jsonrpc--async-request-1
+                      :and-call-fake
+                      (lambda (_conn _method params &rest _args)
+                        (setq captured-params params)
+                        (cons nil nil)))
+              (with-current-buffer buf
+                (copilot-chat--create "what does this do?" #'ignore))
+              (expect (plist-get (plist-get captured-params :doc) :uri)
+                      :to-equal "file:///proj/fib.py"))
+          (with-current-buffer src (set-buffer-modified-p nil)
+                               (setq buffer-file-name nil))
+          (kill-buffer src)
+          (kill-buffer buf))))
+
     (it "sends allSkills as a boolean"
       (let ((captured-params nil)
             (buf (get-buffer-create copilot-chat--buffer-name)))

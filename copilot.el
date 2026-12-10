@@ -990,6 +990,9 @@ semantic search, watched files (`copilot/watchedFiles')."
      :watchedFiles ,(if (bound-and-true-p copilot-chat-enable-semantic-search)
                         t :json-false))))
 
+(defvar copilot--server-started-hook nil
+  "Hook run once a newly started Copilot server has been initialized.")
+
 (defvar copilot--connecting nil
   "Non-nil while the server connection is being made.
 Anything that needs the server in that window would start another one
@@ -1034,7 +1037,11 @@ You can install the pinned version with `M-x copilot-reinstall-server` or remove
               `(:networkProxy ,copilot-network-proxy))))))
     (copilot--notify 'initialized '())
     (copilot--notify-settings)
-    (add-hook 'kill-emacs-hook #'copilot--shutdown-server-at-exit))))
+    (add-hook 'kill-emacs-hook #'copilot--shutdown-server-at-exit)
+    ;; The server is up: a failing hook mustn't stop the caller from
+    ;; going on to use it.
+    (with-demoted-errors "Copilot: %S"
+      (run-hooks 'copilot--server-started-hook)))))
 
 ;;
 ;; login / logout

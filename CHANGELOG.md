@@ -55,6 +55,7 @@
 - Send the current file with the first message of a chat, as follow-ups already did: newer servers take it from the request instead of asking for it, so the first answer couldn't see the file. ([#562](https://github.com/copilot-emacs/copilot.el/pull/562))
 - Keep the underscores in words like `is_prime` in Copilot Chat with the markdown frontend, which took them for emphasis markers, hid them and set the text between them in italics. ([#563](https://github.com/copilot-emacs/copilot.el/pull/563))
 - Keep a Copilot Chat window that is at the end of the chat following new output, which a newly made chat window never did and any window stopped doing after a multi-line error or code review results, so later replies streamed out of view. ([#563](https://github.com/copilot-emacs/copilot.el/pull/563))
+- Offer a next edit suggestion for the first edit after the language server starts, which the server never recorded: it starts recording edits only on its first NES request, and that edit was what prompted it. ([#565](https://github.com/copilot-emacs/copilot.el/pull/565))
 
 ## 0.10.1 (2026-12-09)
 

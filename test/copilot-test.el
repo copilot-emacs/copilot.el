@@ -772,6 +772,23 @@ Return the resulting `user-error' message string."
                   :to-equal '(initialized workspace/didChangeConfiguration
                               textDocument/didOpen)))))
 
+    (it "runs the start hook once the new server is initialized"
+      (let* ((copilot--connection 'dead-conn)
+             (notified-before-hook nil)
+             (copilot--server-started-hook
+              (list (lambda ()
+                      (setq notified-before-hook
+                            (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify)))))))
+        (copilot--start-server)
+        (expect notified-before-hook :to-contain 'initialized)))
+
+    (it "goes on after a start hook fails"
+      (let ((copilot--connection 'dead-conn)
+            (copilot--server-started-hook (list (lambda () (error "Boom"))))
+            ;; Buttercup sets it, and errors aren't demoted while it's on.
+            (debug-on-error nil))
+        (expect (copilot--start-server) :not :to-throw)))
+
     (it "drops the progress the dead server was reporting"
       (let ((copilot--connection 'dead-conn)
             (copilot--progress-sessions (make-hash-table :test 'equal)))

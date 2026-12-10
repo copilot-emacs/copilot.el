@@ -494,6 +494,45 @@ cursor movement, which does not modify the buffer."
     (cancel-timer copilot-nes--timer)
     (setq copilot-nes--timer nil)))
 
+(defconst copilot-nes--start-recording-uri "untitled:copilot-nes"
+  "URI of the document `copilot-nes--start-recording' asks about.
+copilot.el never opens a buffer under it.")
+
+(defvar copilot-nes--recording-connection nil
+  "The server connection last asked to start recording edits.")
+
+(defun copilot-nes--start-recording ()
+  "Have the running server start recording edits for NES.
+The server records the edits it predicts the next one from only after
+its first NES request, so the edit that prompted that request was never
+recorded and got no suggestion.  Ask each server once, early, about a
+document no buffer has: the server starts recording, then answers with
+no edits without asking the model, and the request can't get ahead of
+a real buffer's `textDocument/didOpen'."
+  (when (and (copilot--connection-alivep)
+             (not (eq copilot-nes--recording-connection copilot--connection)))
+    (setq copilot-nes--recording-connection copilot--connection)
+    (copilot--async-request
+     'textDocument/copilotInlineEdit
+     (list :textDocument (list :uri copilot-nes--start-recording-uri
+                               :version 0)
+           :position (list :line 0 :character 0))
+     :error-fn
+     (lambda (err)
+       (copilot-nes--log "Could not start recording edits: %S" err))
+     :timeout-fn
+     (lambda ()
+       (copilot-nes--log "Starting to record edits timed out")))))
+
+(defun copilot-nes--on-server-start ()
+  "Start recording edits on a new server if any buffer uses NES."
+  (when (seq-some (lambda (buffer)
+                    (buffer-local-value 'copilot-nes-mode buffer))
+                  (buffer-list))
+    (copilot-nes--start-recording)))
+
+(add-hook 'copilot--server-started-hook #'copilot-nes--on-server-start)
+
 ;;
 ;; Minor mode
 ;;
@@ -551,7 +590,9 @@ otherwise `copilot-nes-mode' produces no suggestions.
         (unless copilot-nes--track-changes-id
           (setq copilot-nes--track-changes-id
                 (track-changes-register #'copilot-nes--on-change :nobefore t)))
-        (add-hook 'post-command-hook #'copilot-nes--post-command nil t))
+        (add-hook 'post-command-hook #'copilot-nes--post-command nil t)
+        ;; A server started later is handled by `copilot-nes--on-server-start'.
+        (copilot-nes--start-recording))
     (copilot-nes--cancel-timer)
     (copilot-nes--cancel-request)
     (copilot-nes--clear)

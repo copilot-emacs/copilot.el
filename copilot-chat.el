@@ -2315,7 +2315,8 @@ turnId.  Turns restored by `copilot-chat-restore' are replayed ahead
 of MESSAGE, so the new conversation picks up the saved context."
   (let ((token (format "copilot-chat-%s" (float-time)))
         (chat-buf (get-buffer copilot-chat--buffer-name))
-        (restored nil))
+        (restored nil)
+        (doc nil))
     ;; A fresh conversation starts with a clean slate of session approvals
     ;; and no leftover tool-input edits.
     (setq copilot-chat--session-approved-tools nil)
@@ -2327,7 +2328,8 @@ of MESSAGE, so the new conversation picks up the saved context."
             copilot-chat--last-request message
             copilot-chat--current-turn-id nil
             copilot-chat--reply-chunks nil)
-      (setq restored copilot-chat--restored-turns)
+      (setq restored copilot-chat--restored-turns
+            doc (copilot-chat--generate-context-doc))
       (push (cons token (current-buffer)) copilot-chat--active-buffers))
     (let ((req-id
            (copilot--async-request
@@ -2338,6 +2340,9 @@ of MESSAGE, so the new conversation picks up the saved context."
                    :capabilities (list :skills (vector "current-editor")
                                        :allSkills t)
                    :source "panel")
+             ;; Newer servers take the current file from the request
+             ;; rather than asking for it with `conversation/context'.
+             (when doc (list :doc doc))
              (copilot-chat--conversation-params))
             :success-fn (lambda (result)
                           (if (copilot-chat--live-turn-p chat-buf token)

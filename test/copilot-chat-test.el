@@ -1125,7 +1125,35 @@
       (when (get-buffer copilot-chat--buffer-name)
         (kill-buffer copilot-chat--buffer-name))
       ;; Should not error
-      (copilot-chat--insert-error "test error")))
+      (copilot-chat--insert-error "test error"))
+
+    ;; Deciding which windows follow only after inserting would leave
+    ;; one behind once the insertion runs past a couple of lines.
+    (it "keeps a window at the end of the chat following a long error"
+      (let ((buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (save-window-excursion
+              (with-current-buffer buf (copilot-chat-mode))
+              (let ((win (split-window)))
+                (set-window-buffer win buf)
+                (copilot-chat--insert-error "line 1\nline 2\nline 3\nline 4")
+                (expect (window-point win)
+                        :to-equal (with-current-buffer buf (point-max)))))
+          (kill-buffer buf))))
+
+    (it "keeps a window at the end of the chat following review results"
+      (let ((buf (get-buffer-create copilot-chat--buffer-name)))
+        (unwind-protect
+            (save-window-excursion
+              (with-current-buffer buf (copilot-chat-mode))
+              (let ((win (split-window)))
+                (set-window-buffer win buf)
+                (spy-on 'copilot-chat--format-review-comment
+                        :and-return-value "x.py:1\nexplanation\nmore\nmore\n")
+                (copilot-chat--insert-review-results '((:message "m")) "/proj/")
+                (expect (window-point win)
+                        :to-equal (with-current-buffer buf (point-max)))))
+          (kill-buffer buf)))))
 
   ;;
   ;; Insert prompt
@@ -1157,7 +1185,31 @@
           (copilot-chat-mode)
           (copilot-chat--insert-prompt "What is Emacs?")
           (expect (substring-no-properties (buffer-string))
-                  :to-equal "* You\nWhat is Emacs?\n\n** Copilot\n")))))
+                  :to-equal "* You\nWhat is Emacs?\n\n** Copilot\n"))))
+
+    ;; `copilot-chat' shows the buffer before inserting the prompt, so a
+    ;; fresh chat window starts with its point at the end of an empty
+    ;; buffer.  It has to stay there, or the reply never scrolls into view.
+    (it "keeps a window that was at the end of the chat following it"
+      (with-temp-buffer
+        (copilot-chat-mode)
+        (save-window-excursion
+          (let ((win (split-window)))
+            (set-window-buffer win (current-buffer))
+            (copilot-chat--insert-prompt "What is Emacs?")
+            (expect (window-point win) :to-equal (point-max))))))
+
+    (it "leaves a window scrolled up to earlier output where it is"
+      (with-temp-buffer
+        (copilot-chat-mode)
+        (let ((inhibit-read-only t))
+          (insert "You:\nfirst\n\nCopilot:\nline 1\nline 2\nline 3\n"))
+        (save-window-excursion
+          (let ((win (split-window)))
+            (set-window-buffer win (current-buffer))
+            (set-window-point win 1)
+            (copilot-chat--insert-prompt "second")
+            (expect (window-point win) :to-equal 1))))))
 
   ;;
   ;; Org frontend
@@ -2354,6 +2406,25 @@
                 (expect 'jsonrpc--async-request-1
                         :not :to-have-been-called))
             (kill-buffer copilot-chat--buffer-name))))
+
+      (it "leaves a window showing the chat at the top of the transcript"
+        (let ((copilot-chat-history-directory history-dir)
+              (buf (get-buffer-create copilot-chat--buffer-name)))
+          (with-temp-file (expand-file-name
+                           (concat (sha1 "/tmp/project/") ".eld") history-dir)
+            (prin1 '(:version 1
+                     :timestamp "2026-07-04T00:00:00+0000"
+                     :workspace "/tmp/project/"
+                     :turns (("first q" . "first a")
+                             ("second q" . "second a")))
+                   (current-buffer)))
+          (unwind-protect
+              (save-window-excursion
+                (let ((win (split-window)))
+                  (set-window-buffer win buf)
+                  (copilot-chat-restore)
+                  (expect (window-point win) :to-equal 1)))
+            (kill-buffer buf))))
 
       (it "renders the restored transcript with the org frontend"
         (let ((copilot-chat-history-directory history-dir)

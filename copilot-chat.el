@@ -1181,11 +1181,9 @@ Return editor context for the requested skill."
   (when-let* ((buf (get-buffer copilot-chat--buffer-name)))
     (when (buffer-live-p buf)
       (with-current-buffer buf
-        (let ((inhibit-read-only t))
-          (goto-char (point-max))
-          (insert (propertize (format "[Tool: %s] %s\n" name detail)
-                              'face 'copilot-chat-tool-face))
-          (copilot-chat--scroll-to-bottom))))))
+        (copilot-chat--append
+         (propertize (format "[Tool: %s] %s\n" name detail)
+                     'face 'copilot-chat-tool-face))))))
 
 (defun copilot-chat--tool-base-name (name)
   "Return tool NAME stripped of any server namespace prefix.
@@ -2176,10 +2174,7 @@ description and PR link) in the coding agent buffer."
 BUFFER defaults to the chat buffer."
   (when-let* ((buf (or buffer (get-buffer copilot-chat--buffer-name))))
     (with-current-buffer buf
-      (let ((inhibit-read-only t))
-        (goto-char (point-max))
-        (insert "\n" (copilot-chat--format-error error-msg))
-        (copilot-chat--scroll-to-bottom)))))
+      (copilot-chat--append "\n" (copilot-chat--format-error error-msg)))))
 
 (defun copilot-chat--workspace-root ()
   "Return the workspace root the chat belongs to, or nil.
@@ -2648,13 +2643,18 @@ windows that were already following the stream keep up with new output."
         (goto-char (point-max))
         (recenter -1)))))
 
-(defun copilot-chat--scroll-to-bottom ()
-  "Scroll the chat windows that are following the stream to the latest output.
-Only windows whose point is still at (or within a line or two of) the end
-of the buffer are scrolled; a window scrolled up to re-read earlier
-output is left in place so it does not fight the stream."
-  (when-let* ((buf (get-buffer copilot-chat--buffer-name)))
-    (copilot-chat--scroll-windows (copilot-chat--following-windows buf))))
+(defun copilot-chat--append (&rest strings)
+  "Insert STRINGS at the end of the current chat buffer.
+Windows following the chat at its end keep following it; one scrolled
+up to re-read earlier output is left in place.  Which windows follow is
+decided before inserting: inserting at a window's point doesn't move
+it, so afterwards a window left behind by more than a couple of lines
+would no longer count as following."
+  (let ((windows (copilot-chat--following-windows (current-buffer)))
+        (inhibit-read-only t))
+    (goto-char (point-max))
+    (apply #'insert strings)
+    (copilot-chat--scroll-windows windows)))
 
 (defun copilot-chat--insert-prompt-markdown (message)
   "Insert the markdown prompt scaffolding for MESSAGE at point.
@@ -2673,12 +2673,18 @@ Write a top-level `* You' heading holding the message, then a nested
           message "\n\n"
           "** Copilot\n"))
 
-(defun copilot-chat--insert-prompt (message)
+(defun copilot-chat--insert-prompt (message &optional no-follow)
   "Insert a user prompt with MESSAGE into the chat buffer.
 The markup follows `copilot-chat-frontend': the markdown frontend writes
 the `You:'/`Copilot:' scaffolding, the org frontend writes `* You' and
-`** Copilot' headings."
-  (let ((inhibit-read-only t))
+`** Copilot' headings.  Windows following the chat at its end are
+scrolled past the new prompt, unless NO-FOLLOW is non-nil."
+  (let ((inhibit-read-only t)
+        ;; Inserting at a window's point doesn't move it, so a window
+        ;; at the end (a fresh chat window's point is at the end of the
+        ;; empty buffer) would be left behind and stop following.
+        (following (unless no-follow
+                     (copilot-chat--following-windows (current-buffer)))))
     (goto-char (point-max))
     ;; Mark where this prompt starts so `copilot-chat-retry' can excise
     ;; exactly this exchange later without matching buffer text.
@@ -2687,7 +2693,8 @@ the `You:'/`Copilot:' scaffolding, the org frontend writes `* You' and
     (set-marker copilot-chat--last-prompt-start (point))
     (pcase copilot-chat-frontend
       ('org (copilot-chat--insert-prompt-org message))
-      (_ (copilot-chat--insert-prompt-markdown message)))))
+      (_ (copilot-chat--insert-prompt-markdown message)))
+    (copilot-chat--scroll-windows following)))
 
 ;;
 ;; Code blocks
@@ -2983,7 +2990,8 @@ Signal a `user-error' when there is no saved history."
       (let ((inhibit-read-only t))
         (erase-buffer)
         (dolist (turn turns)
-          (copilot-chat--insert-prompt (car turn))
+          ;; Rebuilding the transcript: windows stay at its top.
+          (copilot-chat--insert-prompt (car turn) t)
           (goto-char (point-max))
           (insert (cdr turn) "\n\n")))
       (setq copilot-chat--turns turns)
@@ -3529,16 +3537,13 @@ COMMENTS is the (possibly empty) list of structured comments a
 paths are shortened against."
   (when-let* ((buf (get-buffer copilot-chat--buffer-name)))
     (with-current-buffer buf
-      (let ((inhibit-read-only t))
-        (goto-char (point-max))
-        (insert
-         (if comments
-             (mapconcat (lambda (comment)
-                          (copilot-chat--format-review-comment comment root))
-                        comments "\n")
-           "No review comments; the changes look good.\n")
-         "\n"))
-      (copilot-chat--scroll-to-bottom))))
+      (copilot-chat--append
+       (if comments
+           (mapconcat (lambda (comment)
+                        (copilot-chat--format-review-comment comment root))
+                      comments "\n")
+         "No review comments; the changes look good.\n")
+       "\n"))))
 
 (defun copilot-chat--request-review (method params request root)
   "Send review METHOD with PARAMS and render its comments when they arrive.
@@ -3556,8 +3561,7 @@ one in flight."
       ;; together.
       (when copilot-chat--streaming-p
         (user-error "Copilot Chat: A response is currently being streamed"))
-      (copilot-chat--insert-prompt request)
-      (copilot-chat--scroll-to-bottom))
+      (copilot-chat--insert-prompt request))
     (display-buffer chat-buf)
     (message "Copilot Chat: Requesting code review (this can take a while)...")
     ;; Issue the request from the chat buffer: the response callback is

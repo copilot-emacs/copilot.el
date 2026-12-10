@@ -10,7 +10,7 @@ Copilot.el is an Emacs plugin for [GitHub Copilot][]. It provides inline
 completions (ghost text), an interactive chat interface, and Next Edit
 Suggestions — all powered by the official [@github/copilot-language-server][].
 
-![](assets/demo.gif)
+![Typing a Python function signature brings up its body as ghost text: C-TAB accepts it a word at a time and TAB takes the rest, then a second function is completed using the first](assets/completion.gif)
 
 The plugin talks to the Copilot language server over JSON-RPC, using `jsonrpc.el`
 directly rather than going through an LSP client like eglot. This is a
@@ -236,6 +236,10 @@ M-x copilot-chat
 M-x copilot-chat-send-region
 ```
 
+Here's a chat in agent mode, writing tests for the file at hand and asking before it runs them:
+
+![M-x copilot-chat asks for pytest tests for is_prime; in agent mode Copilot creates test_primes.py, asks for permission to run pytest, reports the tests passing, and the new file is opened](assets/chat.gif)
+
 For anything longer than a quick question, `copilot-chat-compose` (`C-c C-e` in the chat buffer) pops a dedicated writable buffer where you can draft a multi-line, multi-paragraph message with the usual editing and yank commands, then send it with `C-c C-c` or cancel with `C-c C-k`. It sends the same way `copilot-chat` does: as a new conversation when none exists yet, or as a follow-up turn otherwise. `copilot-chat-display` (`C-c C-d`) just shows the existing chat buffer without sending anything.
 
 There are also one-shot task commands that send the active region (or the function at point when no region is active) with a canned prompt, so you don't have to type anything; the answer streams into the chat buffer as usual:
@@ -375,6 +379,10 @@ For a more feature-rich chat experience, take a look at [copilot-chat.el](https:
 ### Next Edit Suggestions (NES)
 
 NES predicts the next edit you'll want to make anywhere in the file, based on your recent editing patterns. Unlike inline completions (ghost text at the cursor), NES suggestions can replace or delete existing text at any location.
+
+Here a rename of `area` to `rectangle_area` gets carried through the file. NES offers the same rename for `perimeter`, then fixes both calls in `describe`, and TAB jumps to each suggestion and applies it:
+
+![Renaming area to rectangle_area: NES suggests renaming perimeter to rectangle_perimeter, shown as a diff, then updating both calls in describe; TAB jumps to each suggestion and applies it](assets/nes.gif)
 
 > [!NOTE]
 >
@@ -522,6 +530,8 @@ most common commands one keystroke away: completions, chat, agent mode, account
 and usage info, and server management. It also shows the current state of
 `copilot-mode`, agent mode, and the selected chat model, so it doubles as a
 quick status overview.
+
+![The copilot-menu transient, with sections for completions, chat, agent mode, account and server commands, and the current state of each toggle](assets/copilot-menu.png)
 
 The menu is built on the `transient` package, which is bundled with Emacs 28.1
 and newer. It is a soft dependency: on Emacs 27.2 (where current transient

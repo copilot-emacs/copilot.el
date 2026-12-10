@@ -56,6 +56,7 @@
 - Keep the underscores in words like `is_prime` in Copilot Chat with the markdown frontend, which took them for emphasis markers, hid them and set the text between them in italics. ([#563](https://github.com/copilot-emacs/copilot.el/pull/563))
 - Keep a Copilot Chat window that is at the end of the chat following new output, which a newly made chat window never did and any window stopped doing after a multi-line error or code review results, so later replies streamed out of view. ([#563](https://github.com/copilot-emacs/copilot.el/pull/563))
 - Offer a next edit suggestion for the first edit after the language server starts, which the server never recorded: it starts recording edits only on its first NES request, and that edit was what prompted it. ([#565](https://github.com/copilot-emacs/copilot.el/pull/565))
+- Send the workspace folder of a project opened through a symlink as its files spell it, not resolved, so the language server sees the files as inside it: outside every folder, completions got no context from related files and agent tools took the project's own files for files outside the workspace. ([#566](https://github.com/copilot-emacs/copilot.el/pull/566))
 
 ## 0.10.1 (2026-12-09)
 

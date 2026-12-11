@@ -784,11 +784,10 @@ A few things to try:
    info. Look for `NotAuthorized` (subscription issue) or connection errors.
 2. **Check your network** — the language server needs to reach GitHub's API.  If
    you're behind a proxy, configure `copilot-network-proxy`.
-3. **Large files** — for buffers over `copilot-max-char` characters (default
-   100 000) only that many characters around point are sent to the server, and
-   copilot.el warns about it (`copilot-max-char-warning-disable` silences the
-   warning). You can raise the limit (`-1` removes it), but very large files
-   will always be slower.
+3. **Large files** — `global-copilot-mode` doesn't turn on in buffers over
+   `copilot-max-char` characters (default 1 000 000), as the server gets the
+   whole buffer and sending a big one stalls Emacs for a moment. You can raise
+   the limit (`-1` removes it), or run `M-x copilot-mode` in the buffer.
 4. **Tune `copilot-idle-delay`** — the default is `0` (immediate). A small delay
    (e.g. `0.2`) reduces server load when typing quickly.
 

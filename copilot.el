@@ -100,12 +100,14 @@ performance."
   :type '(repeat string)
   :package-version '(copilot . "0.1"))
 
-(defcustom copilot-max-char 100000
-  "Maximum number of characters to send to Copilot, -1 means no limit."
+(defcustom copilot-max-char 1000000
+  "Largest buffer size, in characters, that `global-copilot-mode' turns on in.
+The language server gets whole buffers, and sending it a large one
+stalls Emacs for a moment.  -1 means no limit.  `copilot-mode' turned
+on by hand works in a buffer of any size."
   :group 'copilot
   :type 'integer
-  :package-version '(copilot . "0.1"))
-
+  :package-version '(copilot . "0.11.0"))
 
 (defcustom copilot-clear-overlay-ignore-commands nil
   "List of commands that should not clear the overlay when called."
@@ -133,10 +135,14 @@ find indentation offset."
   :package-version '(copilot . "0.1"))
 
 (defcustom copilot-max-char-warning-disable nil
-  "When non-nil, disable warning about buffer size exceeding `copilot-max-char'."
+  "Obsolete: there is no warning about a buffer's size any more."
   :group 'copilot
   :type 'boolean
   :package-version '(copilot . "0.1"))
+
+(make-obsolete-variable 'copilot-max-char-warning-disable
+                        "there is no warning about a buffer's size any more."
+                        "0.11.0")
 
 (defcustom copilot-show-code-references t
   "When non-nil, report when a suggestion matches public code.
@@ -322,9 +328,6 @@ server is updated; a plain `setq' takes effect only on restart."
 
 (defvar copilot--connection nil
   "Copilot server jsonrpc connection instance.")
-
-(defvar-local copilot--line-bias 1
-  "Line bias for Copilot completion.")
 
 (defvar copilot--post-command-timer nil)
 (defvar-local copilot--last-doc-version 0
@@ -1392,40 +1395,10 @@ Non-file URIs are returned unchanged."
             (url-hexify-string (buffer-name) copilot--uri-path-allowed-chars))))
 
 (defun copilot--get-source ()
-  "Get source code from current buffer."
+  "Return the whole text of the current buffer, narrowed or not."
   (save-restriction
     (widen)
-    (let* ((p (point))
-           (pmax (point-max))
-           (pmin (point-min))
-           (half-window (/ copilot-max-char 2)))
-      (when (and buffer-file-name
-                 (>= copilot-max-char 0)
-                 (> pmax copilot-max-char))
-        (unless copilot-max-char-warning-disable
-          (display-warning '(copilot copilot-exceeds-max-char)
-                           (format "%s size exceeds 'copilot-max-char' (%s), copilot completions may not work"
-                                   (current-buffer) copilot-max-char))))
-      (cond
-       ;; using whole buffer
-       ((or (< copilot-max-char 0) (< pmax copilot-max-char))
-        (setq-local copilot--line-bias 1)
-        (buffer-substring-no-properties pmin pmax))
-       ;; truncate buffer head
-       ((< (- pmax p) half-window)
-        (let ((start (max pmin (- pmax copilot-max-char))))
-          (setq-local copilot--line-bias (line-number-at-pos start))
-          (buffer-substring-no-properties start pmax)))
-       ;; truncate buffer tail
-       ((< (- p pmin) half-window)
-        (setq-local copilot--line-bias 1)
-        (buffer-substring-no-properties pmin (min pmax (+ pmin copilot-max-char))))
-       ;; truncate head and tail
-       (t
-        (let ((start (max pmin (- p half-window)))
-              (end (min pmax (+ p half-window))))
-          (setq-local copilot--line-bias (line-number-at-pos start))
-          (buffer-substring-no-properties start end)))))))
+    (buffer-substring-no-properties (point-min) (point-max))))
 
 (defun copilot--get-minor-mode-language-id ()
   "Get language ID from minor mode if available."
@@ -1482,12 +1455,12 @@ Point must be at line beginning before calling this."
   "Return an LSP position plist for buffer POS.
 POS defaults to point.  Character offset is in UTF-16 code units.
 Lines are counted from the start of the buffer, never from the start of
-a narrowing, less `copilot--line-bias'."
+a narrowing."
   (save-excursion
     (save-restriction
       (widen)
       (when pos (goto-char pos))
-      (list :line (- (line-number-at-pos) copilot--line-bias)
+      (list :line (1- (line-number-at-pos))
             :character (copilot--utf16-offset)))))
 
 (defun copilot--generate-doc ()
@@ -2216,7 +2189,7 @@ Uppercase CHAR disables `case-fold-search', mirroring `zap-to-char'."
                  (end-char (map-nested-elt range '(:end :character)))
                  (goto-line! (lambda ()
                                (goto-char (point-min))
-                               (forward-line (1- (+ line copilot--line-bias)))))
+                               (forward-line line)))
                  (start (progn
                           (funcall goto-line!)
                           (copilot--goto-utf16-offset start-char)
@@ -2382,13 +2355,8 @@ Fetch the changes and notify the language server."
              (let ((change
                     (if (eq before 'error)
                         ;; `track-changes' lost sync (after an edit through
-                        ;; an indirect buffer, say).  Resend the text the
-                        ;; way didOpen did, so `copilot--line-bias' still
-                        ;; matches the window the server holds.  didOpen
-                        ;; already warned about a buffer over
-                        ;; `copilot-max-char'.
-                        (let ((copilot-max-char-warning-disable t))
-                          (list :text (copilot--get-source)))
+                        ;; an indirect buffer, say): resend the text.
+                        (list :text (copilot--get-source))
                       (list :range
                             (list :start (copilot--lsp-pos beg)
                                   :end (copilot--lsp-range-end-from-oldtext
@@ -2617,11 +2585,15 @@ and reopen the buffer as a new document."
 Skip read-only buffers, minibuffers, hidden internal buffers whose
 names start with a space, and Copilot's own buffers, whose names start
 with \"*copilot\" (the panel, the server log, and the stderr buffer
-jsonrpc puts in `fundamental-mode' while connecting to the server)."
+jsonrpc puts in `fundamental-mode' while connecting to the server).
+Skip buffers larger than `copilot-max-char' too, which the language
+server would get whole."
   (unless (or buffer-read-only
               (minibufferp)
               (string-prefix-p " " (buffer-name))
-              (string-prefix-p "*copilot" (buffer-name)))
+              (string-prefix-p "*copilot" (buffer-name))
+              (and (>= copilot-max-char 0)
+                   (> (buffer-size) copilot-max-char)))
     (copilot-mode 1)))
 
 ;;;###autoload

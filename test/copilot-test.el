@@ -18,6 +18,46 @@
 (require 'tramp-sh)
 (require 'tramp-cache)
 
+(defun copilot-test--apply-change (text change)
+  "Return TEXT with the LSP content CHANGE applied, as a server would.
+Positions out of range are clamped, as they are in the server."
+  (let ((range (plist-get change :range)))
+    (if (not range)
+        (plist-get change :text)
+      (with-temp-buffer
+        (insert text)
+        (cl-flet ((offset (pos)
+                    (goto-char (point-min))
+                    (forward-line (max 0 (plist-get pos :line)))
+                    (min (line-end-position)
+                         (+ (point) (plist-get pos :character)))))
+          (let ((beg (offset (plist-get range :start)))
+                (end (offset (plist-get range :end))))
+            (delete-region beg end)
+            (goto-char beg)
+            (insert (plist-get change :text))
+            (buffer-string)))))))
+
+(defun copilot-test--server-line (text)
+  "Return the line of TEXT at the LSP position of point, cut at point."
+  (let* ((pos (copilot--lsp-pos))
+         (line (and (>= (plist-get pos :line) 0)
+                    (nth (plist-get pos :line) (split-string text "\n")))))
+    (and line
+         (substring line 0 (min (length line) (plist-get pos :character))))))
+
+(defun copilot-test--open-large-buffer ()
+  "Fill the current buffer with 60 lines and open it with point at the end."
+  (dotimes (i 60) (insert (format "line_%02d = %d\n" i i)))
+  (copilot-mode 1)
+  (copilot--ensure-doc-open))
+
+(defun copilot-test--edit (pos text)
+  "Insert TEXT at POS, leaving point after it, and report the change."
+  (goto-char pos)
+  (insert text)
+  (copilot--track-changes-signal copilot--track-changes-id))
+
 (describe "copilot"
   (describe "loading"
     (it "provides the copilot feature"
@@ -455,48 +495,17 @@ Return the resulting `user-error' message string."
         (insert "hello world")
         (expect (copilot--get-source) :to-equal "hello world")))
 
-    (it "returns full contents when under copilot-max-char"
+    (it "returns the whole buffer past `copilot-max-char'"
       (with-temp-buffer
-        (let ((copilot-max-char 100))
-          (insert "short text")
-          (expect (copilot--get-source) :to-equal "short text"))))
-
-    (it "returns full contents when copilot-max-char is negative (no limit)"
-      (with-temp-buffer
-        (let ((copilot-max-char -1))
-          (insert (make-string 200 ?x))
-          (expect (length (copilot--get-source)) :to-equal 200))))
-
-    (it "truncates buffer when exceeding copilot-max-char"
-      (with-temp-buffer
-        (let ((copilot-max-char 10)
-              (copilot-max-char-warning-disable t))
+        (let ((copilot-max-char 10))
           (insert (make-string 50 ?x))
-          (goto-char (point-min))
-          (expect (length (copilot--get-source)) :to-be-less-than 51))))
+          (expect (length (copilot--get-source)) :to-equal 50))))
 
-    (it "does not warn about copilot-max-char in non-file buffers"
+    (it "returns the whole buffer when it's narrowed"
       (with-temp-buffer
-        (let ((copilot-max-char 10)
-              (copilot-max-char-warning-disable nil))
-          (insert (make-string 20 ?x))
-          (spy-on 'display-warning)
-          (copilot--get-source)
-          (expect 'display-warning :not :to-have-been-called))))
-
-    (it "warns about copilot-max-char in file-visiting buffers"
-      (let ((temp-file (make-temp-file "copilot-test")))
-        (unwind-protect
-            (with-current-buffer (find-file-noselect temp-file)
-              (let ((copilot-max-char 10)
-                    (copilot-max-char-warning-disable nil))
-                (insert (make-string 20 ?x))
-                (spy-on 'display-warning)
-                (copilot--get-source)
-                (expect 'display-warning :to-have-been-called))
-              (set-buffer-modified-p nil)
-              (kill-buffer))
-          (delete-file temp-file)))))
+        (insert "hello world")
+        (narrow-to-region 1 6)
+        (expect (copilot--get-source) :to-equal "hello world"))))
 
   ;;
   ;; Overlay management
@@ -566,6 +575,29 @@ Return the resulting `user-error' message string."
         (setq buffer-read-only t)
         (copilot-turn-on-unless-buffer-read-only)
         (expect copilot-mode :not :to-be-truthy)))
+
+    (it "does not enable copilot-mode in buffers over `copilot-max-char'"
+      (let ((buf (get-buffer-create "*large-test*"))
+            (copilot-max-char 100))
+        (unwind-protect
+            (with-current-buffer buf
+              (insert (make-string 200 ?x))
+              (copilot-turn-on-unless-buffer-read-only)
+              (expect copilot-mode :not :to-be-truthy))
+          (kill-buffer buf))))
+
+    (it "has no size limit when `copilot-max-char' is -1"
+      (let ((buf (get-buffer-create "*large-test*"))
+            (copilot-max-char -1))
+        (unwind-protect
+            (with-current-buffer buf
+              (spy-on 'copilot--on-doc-focus)
+              (spy-on 'copilot--on-doc-close)
+              (insert (make-string 200 ?x))
+              (copilot-turn-on-unless-buffer-read-only)
+              (expect copilot-mode :to-be-truthy)
+              (copilot-mode -1))
+          (kill-buffer buf))))
 
     (it "does not enable copilot-mode in internal buffers"
       (let ((buf (get-buffer-create " *internal-test*")))
@@ -902,7 +934,68 @@ Return the resulting `user-error' message string."
           (expect (nth 1 args) :to-equal 'textDocument/didChange)
           (expect (aref (plist-get (nth 2 args) :contentChanges) 0)
                   :to-equal '(:text "hello world!")))
-        (copilot-mode -1))))
+        (copilot-mode -1)))
+
+    (describe "in a large buffer"
+      :var (server-text last-change)
+      ;; The specs apply what the server is sent and compare its copy
+      ;; with the buffer.  They set `copilot-max-char' low to show that
+      ;; it no longer cuts the buffer.
+      (before-each
+        (setq server-text nil last-change nil)
+        (spy-on 'jsonrpc-notify :and-call-fake
+                (lambda (_conn method params)
+                  (pcase method
+                    ('textDocument/didOpen
+                     (setq server-text (plist-get (plist-get params :textDocument)
+                                                  :text)))
+                    ('textDocument/didChange
+                     (seq-doseq (change (plist-get params :contentChanges))
+                       (setq last-change change
+                             server-text (copilot-test--apply-change
+                                          server-text change))))))))
+
+      (it "keeps the server's copy in step with edits all over the buffer"
+        (with-temp-buffer
+          (let ((copilot-max-char 200)
+                (copilot--connection t)
+                (copilot--opened-buffers nil)
+                (copilot--workspace-folders nil))
+            (copilot-test--open-large-buffer)
+            (dolist (pos (list (point-max) (point-min) (point-max)
+                               (progn (goto-char (point-min))
+                                      (forward-line 30)
+                                      (point))))
+              (copilot-test--edit pos "x")
+              (expect (copilot-test--server-line server-text)
+                      :to-equal (buffer-substring-no-properties
+                                 (line-beginning-position) (point))))
+            (copilot-mode -1))))
+
+      (it "sends edits as incremental changes"
+        (with-temp-buffer
+          (let ((copilot-max-char 200)
+                (copilot--connection t)
+                (copilot--opened-buffers nil)
+                (copilot--workspace-folders nil))
+            (copilot-test--open-large-buffer)
+            (copilot-test--edit (1- (point-max)) "x")
+            (expect (plist-get last-change :range) :to-be-truthy)
+            (copilot-mode -1))))
+
+      (it "places a request anywhere in the buffer"
+        (with-temp-buffer
+          (let ((copilot-max-char 200)
+                (copilot--connection t)
+                (copilot--opened-buffers nil)
+                (copilot--workspace-folders nil))
+            (copilot-test--open-large-buffer)
+            (goto-char (point-min))
+            (forward-line 2)
+            (end-of-line)
+            (expect (copilot-test--server-line server-text)
+                    :to-equal "line_02 = 2")
+            (copilot-mode -1))))))
 
   ;;
   ;; Predicates
@@ -931,7 +1024,6 @@ Return the resulting `user-error' message string."
   (describe "copilot--inline-completion-params"
     (it "returns correct structure with uri, position, context"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (emacs-lisp-mode)
         (insert "(defun foo () nil)")
         (let ((params (copilot--inline-completion-params 2)))
@@ -943,7 +1035,6 @@ Return the resulting `user-error' message string."
 
     (it "uses trigger-kind 1 for manual invocation"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (let ((params (copilot--inline-completion-params 1)))
           (expect (plist-get (plist-get params :context) :triggerKind) :to-equal 1)))))
 
@@ -1154,7 +1245,6 @@ Return the resulting `user-error' message string."
   (describe "copilot--lsp-pos"
     (it "returns correct position at beginning of buffer"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\nworld")
         (goto-char (point-min))
         (let ((pos (copilot--lsp-pos)))
@@ -1163,7 +1253,6 @@ Return the resulting `user-error' message string."
 
     (it "returns correct position in middle of line"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\nworld")
         (goto-char 4) ; 'l' in "hello"
         (let ((pos (copilot--lsp-pos)))
@@ -1172,7 +1261,6 @@ Return the resulting `user-error' message string."
 
     (it "returns correct position on second line"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\nworld")
         (goto-char 8) ; 'r' in "world"
         (let ((pos (copilot--lsp-pos)))
@@ -1181,14 +1269,12 @@ Return the resulting `user-error' message string."
 
     (it "counts BMP characters as 1 UTF-16 unit"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "café")  ; é is U+00E9, BMP
         (let ((pos (copilot--lsp-pos)))
           (expect (plist-get pos :character) :to-equal 4))))
 
     (it "counts supplementary plane characters as 2 UTF-16 units"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "a😀b")  ; 😀 is U+1F600, supplementary plane
         (let ((pos (copilot--lsp-pos)))
           ;; a(1) + 😀(2) + b(1) = 4 UTF-16 code units

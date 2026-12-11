@@ -26,7 +26,6 @@ for text shown after it."
 
 (defun copilot-nes-test--ten-lines ()
   "Insert ten lines, \"line0\" to \"line9\", so LSP line N reads \"lineN\"."
-  (setq-local copilot--line-bias 1)
   (dotimes (i 10) (insert (format "line%d\n" i))))
 
 (defun copilot-nes-test--narrow-from-line (line)
@@ -58,7 +57,6 @@ for text shown after it."
   (describe "copilot-nes--range-to-region"
     (it "converts a single-line range"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (let ((region (copilot-nes--range-to-region
                        (list :start (list :line 0 :character 6)
@@ -68,7 +66,6 @@ for text shown after it."
 
     (it "converts a multi-line range"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "line one\nline two\nline three\n")
         (let ((region (copilot-nes--range-to-region
                        (list :start (list :line 0 :character 5)
@@ -78,7 +75,6 @@ for text shown after it."
 
     (it "handles a zero-width range (pure insertion point)"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (let ((region (copilot-nes--range-to-region
                        (list :start (list :line 0 :character 5)
@@ -92,7 +88,6 @@ for text shown after it."
   (describe "copilot-nes--display"
     (it "creates overlays for a replacement edit"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (let ((edit (list :text "planet"
                           :range (list :start (list :line 0 :character 6)
@@ -106,7 +101,6 @@ for text shown after it."
 
     (it "creates only a deletion overlay when text is empty"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (let ((edit (list :text ""
                           :range (list :start (list :line 0 :character 6)
@@ -121,7 +115,6 @@ for text shown after it."
 
     (it "creates only an insertion overlay for a pure insertion"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (let ((edit (list :text " world"
                           :range (list :start (list :line 0 :character 5)
@@ -138,7 +131,6 @@ for text shown after it."
 
     (it "sends didShowInlineEdit notification when command is present"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (let* ((cmd (list :title "test" :command "test-cmd" :arguments ["id1"]))
                (edit (list :text "new"
@@ -157,7 +149,6 @@ for text shown after it."
 
     (it "shows one small hunk per changed line"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "    \"a_8\": \"a8\",\n"
                 "    \"a_9\": \"a9\",\n"
                 "    \"a_10\": \"a10\"\n")
@@ -175,7 +166,6 @@ for text shown after it."
 
     (it "shows only the new text when the edit retypes the indentation"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "def f():\n    \n")
         (copilot-nes--display
          (list :text "    return 42"
@@ -190,7 +180,6 @@ for text shown after it."
 
     (it "leaves unchanged lines alone"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "one\ntwo\nthree\n")
         (copilot-nes--display
          (list :text "one\n2\nthree"
@@ -202,7 +191,6 @@ for text shown after it."
 
     (it "falls back to a single trimmed hunk when the line count changes"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "one\nthree\n")
         (copilot-nes--display
          (list :text "one\nfour\nthree"
@@ -214,7 +202,6 @@ for text shown after it."
 
     (it "ignores an edit that changes nothing"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (spy-on 'copilot-clear-overlay)
         (copilot-nes--display
@@ -231,7 +218,6 @@ for text shown after it."
 
     (it "doesn't split a character with a modifier"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "ok \U0001F44D\U0001F3FB\n")
         (copilot-nes--display
          (list :text "ok \U0001F44D\U0001F3FD"
@@ -244,7 +230,6 @@ for text shown after it."
 
     (it "doesn't split a character with a combining mark"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "cafe\u0301\n")
         (copilot-nes--display
          (list :text "cafe\u0300"
@@ -256,7 +241,6 @@ for text shown after it."
 
     (it "still applies the whole edit on accept"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "    \"a_8\": \"a8\",\n"
                 "    \"a_9\": \"a9\"\n")
         (goto-char (point-min))
@@ -280,7 +264,6 @@ for text shown after it."
   (describe "copilot-nes--clear"
     (it "removes overlays and resets state"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (let ((edit (list :text "planet"
                           :range (list :start (list :line 0 :character 6)
@@ -315,7 +298,6 @@ for text shown after it."
   (describe "copilot-nes--display shadowing"
     (it "clears a visible copilot completion"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (let ((edit (list :text "planet"
                           :range (list :start (list :line 0 :character 6)
@@ -333,7 +315,6 @@ for text shown after it."
   (describe "copilot-nes-accept"
     (it "applies a replacement edit when near the edit"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (goto-char (point-min))
         (let ((edit (list :text "planet"
@@ -351,7 +332,6 @@ for text shown after it."
 
     (it "applies a pure insertion"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (goto-char (point-min))
         (let ((edit (list :text " world"
@@ -366,7 +346,6 @@ for text shown after it."
 
     (it "applies a pure deletion"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (goto-char (point-min))
         (let ((edit (list :text ""
@@ -381,7 +360,6 @@ for text shown after it."
 
     (it "jumps to edit location when far away"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert (make-string 5 ?\n))  ; 5 blank lines
         (insert "target line\n")
         (goto-char (point-min))       ; point is far from the edit on line 5
@@ -401,7 +379,6 @@ for text shown after it."
 
     (it "applies the edit when point is on the change, not the range start"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (dotimes (i 8) (insert (format "line%d\n" i)))
         (goto-char (point-min))
         (forward-line 4)
@@ -419,7 +396,6 @@ for text shown after it."
 
     (it "jumps to the change, not the range start, leaving the mark behind"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (dotimes (i 20) (insert (format "line%d\n" i)))
         (goto-char (point-max))
         (let ((origin (point)))
@@ -436,7 +412,6 @@ for text shown after it."
 
     (it "is a no-op when no suggestion is pending"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (setq copilot-nes--edit nil)
         (copilot-nes-accept)
@@ -450,7 +425,6 @@ for text shown after it."
   (describe "copilot-nes-dismiss"
     (it "clears the current suggestion"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (let ((edit (list :text "planet"
                           :range (list :start (list :line 0 :character 6)
@@ -475,7 +449,6 @@ for text shown after it."
   (describe "copilot-nes--post-command"
     (it "increments move count when point actually moves"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\nworld\n")
         (goto-char (point-min))
         (let ((edit (list :text "x"
@@ -492,7 +465,6 @@ for text shown after it."
 
     (it "does not increment move count when point stays put"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (goto-char (point-min))
         (let ((edit (list :text "x"
@@ -508,7 +480,6 @@ for text shown after it."
 
     (it "auto-dismisses after enough cursor movements"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\nworld\nfoo\n")
         (goto-char (point-min))
         (let ((edit (list :text "x"
@@ -545,7 +516,6 @@ for text shown after it."
 
     (it "clears a stale suggestion before scheduling a fresh request"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\nworld\n")
         (goto-char (point-min))
         (let ((edit (list :text "x"
@@ -623,7 +593,6 @@ for text shown after it."
 
     (it "clears state when disabled"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (copilot-nes-mode 1)
         (let ((edit (list :text "x"
@@ -688,7 +657,6 @@ for text shown after it."
 
     (it "returns nil when point is near the edit"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\nworld\n")
         (goto-char (point-min))
         (setq copilot-nes--edit
@@ -699,7 +667,6 @@ for text shown after it."
 
     (it "returns t when point is far from the edit"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (dotimes (_ 50) (insert "line\n"))
         (goto-char (point-max))
         (setq copilot-nes--edit
@@ -715,7 +682,6 @@ for text shown after it."
   (describe "copilot-nes--handle-response"
     (it "rejects a response with mismatched version"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (spy-on 'copilot-nes--display)
         (let* ((edit (list :text "planet"
@@ -728,7 +694,6 @@ for text shown after it."
 
     (it "rejects a response with mismatched URI"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (spy-on 'copilot-nes--display)
         (let* ((edit (list :text "planet"
@@ -741,7 +706,6 @@ for text shown after it."
 
     (it "accepts a response with matching version and URI"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (setq-local copilot--doc-version 5)
         (insert "hello world\n")
         (spy-on 'copilot-nes--display)
@@ -755,7 +719,6 @@ for text shown after it."
 
     (it "rejects a response for a version the buffer has moved past"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (setq-local copilot--doc-version 6)
         (insert "hello world\n")
         (spy-on 'copilot-nes--display)
@@ -835,7 +798,6 @@ for text shown after it."
 
     (it "drops a response for text that changed while it was in flight"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (setq-local copilot--doc-version 5)
         (insert "foo bar\nbaz qux\n")
         (goto-char (point-min))
@@ -879,7 +841,6 @@ for text shown after it."
     (it "drops a response that arrives after the mode is turned off"
       (spy-on 'copilot-nes--check-server-version)
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (copilot-nes-mode 1)
         (copilot-nes--request)
@@ -1021,7 +982,6 @@ for text shown after it."
   (describe "copilot-nes-accept telemetry"
     (it "sends workspace/executeCommand as a request when command is present"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (goto-char (point-min))
         (let* ((cmd (list :command "test-cmd" :arguments ["arg1"]))
@@ -1045,7 +1005,6 @@ for text shown after it."
 
     (it "does not send workspace/executeCommand when command is absent"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello world\n")
         (goto-char (point-min))
         (let ((edit (list :text "planet"
@@ -1136,7 +1095,6 @@ for text shown after it."
 
     (it "measures the distance to the edit from the start of the buffer"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (dotimes (i 60) (insert (format "line%d\n" i)))
         (copilot-nes-test--narrow-from-line 45)
         (forward-line 5)
@@ -1166,7 +1124,6 @@ for text shown after it."
 
     (it "disabling copilot-mode does not affect copilot-nes-mode state"
       (with-temp-buffer
-        (setq-local copilot--line-bias 1)
         (insert "hello\n")
         (copilot-nes-mode 1)
         (let ((edit (list :text "x"

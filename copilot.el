@@ -2207,6 +2207,9 @@ Uppercase CHAR disables `case-fold-search', mirroring `zap-to-char'."
             (pcase-let ((`(,start ,end ,balanced-text) fixed-completion))
               (copilot--display-overlay-completion balanced-text command full-insert-text start end))))))))
 
+(defvar-local copilot--track-changes-id nil
+  "Tracker id from `track-changes-register' for this buffer.")
+
 (defvar-local copilot--doc-uri nil
   "URI the current buffer is open under in the server, or nil.
 The buffer's URI follows its file or buffer name, which `write-file',
@@ -2220,6 +2223,11 @@ the buffer has not been registered yet.  Safe to call multiple times."
   ;; Restart a dead server first, so the checks below look at what the
   ;; new server has open rather than at what the dead one had.
   (copilot--ensure-server)
+  ;; Send the edits `track-changes' still holds, so the server is up to
+  ;; date before the buffer is opened or anything is asked about it: a
+  ;; didOpen would carry them too, and they'd reach the server twice.
+  (when copilot--track-changes-id
+    (copilot--track-changes-signal copilot--track-changes-id))
   (unless (copilot--doc-opened-p)
     (when-let* ((root (copilot--workspace-root))
                 (root-uri (copilot--path-to-uri root)))
@@ -2314,9 +2322,6 @@ it, as cycling to the server's new suggestions does."
 ;;
 ;; integration with track-changes
 ;;
-
-(defvar-local copilot--track-changes-id nil
-  "Tracker id from `track-changes-register' for this buffer.")
 
 (defun copilot--lsp-range-end-from-oldtext (beg oldtext)
   "Compute old end position plist for change at BEG replacing OLDTEXT."

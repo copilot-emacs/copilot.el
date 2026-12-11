@@ -912,6 +912,20 @@ Return the resulting `user-error' message string."
                               :text ",")))
         (copilot-mode -1)))
 
+    (it "doesn't send again an edit the didOpen carried"
+      (with-temp-buffer
+        (copilot-mode 1)
+        (let ((copilot--connection t)
+              (copilot--opened-buffers nil)
+              (copilot--workspace-folders nil))
+          ;; track-changes reports it from a timer, after the didOpen.
+          (insert "hello")
+          (copilot--ensure-doc-open)
+          (copilot--track-changes-signal copilot--track-changes-id))
+        (expect (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify))
+                :not :to-contain 'textDocument/didChange)
+        (copilot-mode -1)))
+
     (it "resends the whole text once track-changes loses track of the buffer"
       (with-temp-buffer
         (insert "hello world")

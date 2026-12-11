@@ -9,6 +9,10 @@
   - Copilot Chat no longer attaches up to `copilot-max-char` characters of the buffer to each message, which the server never read: it reads its own copy.
   - `copilot-max-char-warning-disable` is obsolete, as there's no warning about a buffer's size any more.
 
+### Bug Fixes
+
+- Stop sending the language server an edit twice when the buffer was opened in the server before the edit was reported, as when a command edits a buffer and then shows it: the text the buffer was opened with already had the edit, so the server's copy ended up with it twice. ([#568](https://github.com/copilot-emacs/copilot.el/pull/568))
+
 ## 0.10.2 (2026-12-10)
 
 ### Bug Fixes

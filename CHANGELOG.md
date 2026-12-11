@@ -2,6 +2,13 @@
 
 ## main (unreleased)
 
+### Changes
+
+- Send the language server whole buffers, however large, instead of the `copilot-max-char` characters around point it got of a larger one: edits outside them went out against the wrong lines and corrupted its copy of the file, and completions and next edit suggestions there pointed at text it didn't have. ([#568](https://github.com/copilot-emacs/copilot.el/pull/568))
+  - `global-copilot-mode` doesn't turn on in buffers over `copilot-max-char` characters, whose default goes up from 100,000 to 1,000,000, as sending the server a large buffer stalls Emacs for a moment.
+  - Copilot Chat no longer attaches up to `copilot-max-char` characters of the buffer to each message, which the server never read: it reads its own copy.
+  - `copilot-max-char-warning-disable` is obsolete, as there's no warning about a buffer's size any more.
+
 ## 0.10.2 (2026-12-10)
 
 ### Bug Fixes

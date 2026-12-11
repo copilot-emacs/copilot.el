@@ -932,7 +932,9 @@
                        (result (aref reply 0)))
                   (expect result :to-be-truthy)
                   (expect (plist-get result :languageId) :to-equal "emacs-lisp")
-                  (expect (plist-get result :source) :to-match "defun foo")))
+                  (expect (plist-get result :uri)
+                          :to-equal (with-current-buffer source-buf
+                                      (copilot--get-uri)))))
             (kill-buffer chat-buf)))))
 
     (it "returns nil for current-editor when there is no chat buffer"
@@ -1067,7 +1069,7 @@
           (setq copilot-chat--source-buffer dead-buf)
           (expect (copilot-chat--generate-context-doc) :not :to-be-truthy))))
 
-    (it "returns doc with source from live buffer"
+    (it "returns a doc for the live source buffer"
       (with-temp-buffer
         (emacs-lisp-mode)
         (insert "(message \"hello\")")
@@ -1076,7 +1078,8 @@
             (setq copilot-chat--source-buffer source-buf)
             (let ((doc (copilot-chat--generate-context-doc)))
               (expect doc :to-be-truthy)
-              (expect (plist-get doc :source) :to-match "hello")
+              (expect (plist-get doc :uri)
+                      :to-equal (with-current-buffer source-buf (copilot--get-uri)))
               (expect (plist-get doc :languageId) :to-equal "emacs-lisp"))))))
 
     (it "suppresses the indentation-offset warning while generating"
@@ -1087,23 +1090,15 @@
           (spy-on 'copilot--generate-doc :and-call-fake
                   (lambda () (setq captured copilot-indent-offset-warning-disable)
                     '()))
-          (spy-on 'copilot--get-source :and-return-value "")
           (copilot-chat--generate-context-doc)
           (expect captured :to-be t))))
 
-    (it "leaves the source buffer's line bias alone"
-      ;; `copilot-mode' positions its didChange ranges with the bias of
-      ;; the window it sent in didOpen; a chat turn must not move it.
+    (it "leaves out the buffer's text, which the server reads itself"
       (with-temp-buffer
-        (let ((copilot-max-char 200)
-              (copilot-max-char-warning-disable t))
-          (dotimes (i 60) (insert (format "line_%02d = %d\n" i i)))
-          (setq-local copilot--line-bias 1)
-          (goto-char (point-max))
-          (setq copilot-chat--source-buffer (current-buffer))
-          (let ((doc (copilot-chat--generate-context-doc)))
-            (expect (plist-get doc :source) :to-match "line_59")
-            (expect copilot--line-bias :to-equal 1))))))
+        (insert "x = 1\n")
+        (setq copilot-chat--source-buffer (current-buffer))
+        (expect (plist-member (copilot-chat--generate-context-doc) :source)
+                :not :to-be-truthy))))
 
   ;;
   ;; Inline error display
@@ -4531,15 +4526,13 @@
           (kill-buffer src))))
 
     (it "counts region reference lines from the start of the file"
-      ;; Neither the narrowing nor `copilot-mode''s line bias applies to
-      ;; a range into the file.
+      ;; The narrowing doesn't apply to a range into the file.
       (spy-on 'message)
       (let ((src (get-buffer-create "*copilot-ref-src*")))
         (unwind-protect
             (with-current-buffer src
               (setq buffer-file-name "/tmp/ref-src.el")
               (dotimes (i 20) (insert (format "line %d\n" (1+ i))))
-              (setq-local copilot--line-bias 5)
               (goto-char (point-min))
               (forward-line 10)
               ;; Narrow to file lines 11-20, starting mid-line.
@@ -4551,8 +4544,7 @@
               (with-current-buffer copilot-chat--buffer-name
                 (expect (plist-get (car copilot-chat--references) :selection)
                         :to-equal '(:start (:line 10 :character 2)
-                                    :end (:line 12 :character 0))))
-              (expect copilot--line-bias :to-equal 5))
+                                    :end (:line 12 :character 0)))))
           (with-current-buffer src (set-buffer-modified-p nil))
           (kill-buffer src))))
 

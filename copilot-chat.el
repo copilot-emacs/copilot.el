@@ -2153,21 +2153,17 @@ description and PR link) in the coding agent buffer."
 ;;
 
 (defun copilot-chat--generate-context-doc ()
-  "Generate context document from the source buffer."
+  "Generate context document from the source buffer.
+The server reads only its `:uri' and `:version', and takes the text
+from its own copy of the buffer."
   (let ((buf copilot-chat--source-buffer))
     (when (and buf (buffer-live-p buf))
       (with-current-buffer buf
         ;; The indentation-offset warning is meant for completion
         ;; debugging; suppress it here so merely chatting from a buffer
         ;; whose mode has no configured offset doesn't nag the user.
-        (let* ((copilot-indent-offset-warning-disable t)
-               (doc (copilot--generate-doc))
-               (bias copilot--line-bias))
-          ;; `copilot--get-source' resets the line bias, which
-          ;; `copilot-mode' needs to position its didChange ranges.
-          (plist-put doc :source (unwind-protect (copilot--get-source)
-                                   (setq copilot--line-bias bias)))
-          doc)))))
+        (let ((copilot-indent-offset-warning-disable t))
+          (copilot--generate-doc))))))
 
 (defun copilot-chat--insert-error (error-msg &optional buffer)
   "Insert ERROR-MSG into the chat BUFFER with error styling.
@@ -2850,15 +2846,11 @@ The context points at the current file with the region's range."
   (interactive "r")
   (unless buffer-file-name
     (user-error "Buffer is not visiting a file"))
-  (let ((sel (let ((copilot--line-bias 1))
-               ;; The range points into the file, so count from its
-               ;; start, not from the window of it `copilot-mode' sent.
-               (list :start (copilot--lsp-pos start)
-                     :end (copilot--lsp-pos end)))))
-    (copilot-chat--add-reference
-     (list :type "file"
-           :uri (copilot--path-to-uri buffer-file-name)
-           :selection sel))))
+  (copilot-chat--add-reference
+   (list :type "file"
+         :uri (copilot--path-to-uri buffer-file-name)
+         :selection (list :start (copilot--lsp-pos start)
+                          :end (copilot--lsp-pos end)))))
 
 ;;;###autoload
 (defun copilot-chat-clear-references ()

@@ -107,9 +107,10 @@ Buffer lifecycle is managed through three notifications:
 - `textDocument/didClose` — sent when the buffer is killed or `copilot-mode` is
   disabled.
 
-For very large buffers, `copilot--get-source` truncates the text sent to the
-server based on `copilot-max-char` (default 100,000 characters), using a
-windowing strategy centered around point.
+The server always holds whole buffers, however large: the line numbers in
+every range and position count from the top of the buffer.  To keep huge files
+such as logs off the server, `global-copilot-mode` skips buffers larger than
+`copilot-max-char` characters (default 1,000,000): sending one stalls Emacs.
 
 ## Completion pipeline
 

@@ -55,7 +55,6 @@
     (with-current-buffer test-buf
       (python-mode)
       (insert "def fibonacci(n):\n    ")
-      (setq-local copilot--line-bias 1)
       (setq-local copilot--doc-version 1)
 
       ;; Send didOpen

@@ -139,7 +139,7 @@ Run `M-x copilot-reinstall-server' to upgrade."
     (let* ((range (plist-get copilot-nes--edit :range))
            (start (plist-get range :start))
            (line (plist-get start :line)))
-      (+ line copilot--line-bias))))
+      (1+ line))))
 
 (defun copilot-nes--log (format &rest args)
   "Record a NES failure, described by FORMAT and ARGS, in the server log.
@@ -162,11 +162,11 @@ LSP lines count from the start of the buffer, narrowed or not."
       (save-restriction
         (widen)
         (goto-char (point-min))
-        (forward-line (+ sline (1- copilot--line-bias)))
+        (forward-line sline)
         (copilot--goto-utf16-offset schar)
         (setq beg (point))
         (goto-char (point-min))
-        (forward-line (+ eline (1- copilot--line-bias)))
+        (forward-line eline)
         (copilot--goto-utf16-offset echar)
         (setq epos (point))))
     (cons beg epos)))

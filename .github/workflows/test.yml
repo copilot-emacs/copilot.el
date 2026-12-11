@@ -82,6 +82,15 @@ jobs:
       with:
         version: ${{ matrix.emacs-version }}
 
+    # setup-eask extracts Eask with `unzip' on Windows, and newer
+    # windows-latest images don't have it.
+    - name: Install unzip
+      if: runner.os == 'Windows'
+      run: |
+        if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+          choco install unzip --no-progress -y
+        }
+
     - uses: emacs-eask/setup-eask@master
       with:
         version: 'snapshot'

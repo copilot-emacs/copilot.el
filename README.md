@@ -397,11 +397,11 @@ Here a rename of `area` to `rectangle_area` gets carried through the file. NES o
 
 When a suggestion is pending:
 - **TAB** — accept the suggestion (jumps to it first if far away, applies on second press)
-- **C-g** — dismiss the suggestion
+- **C-g** — dismiss the suggestion (it quits as usual, too)
 
 > [!NOTE]
 >
-> Both `copilot-nes-mode` and `copilot-mode` ship default keybindings: NES predefines **TAB** and **C-g**, and `copilot-mode` predefines **TAB** (accept) plus a few more in `copilot-completion-map` (see [Keybindings](#keybindings)). In both cases the bindings only take effect while a suggestion (or completion) is pending and otherwise fall through to their usual commands, so they are safe to leave enabled.
+> Both `copilot-nes-mode` and `copilot-mode` ship default keybindings: NES predefines **TAB**, and `copilot-mode` predefines **TAB** (accept) plus a few more in `copilot-completion-map` (see [Keybindings](#keybindings)). In both cases the bindings only take effect while a suggestion (or completion) is pending and otherwise fall through to their usual commands, so they are safe to leave enabled.
 
 Customization variables:
 - **`copilot-nes-idle-delay`** — seconds of idle time before requesting a suggestion (default `0.5`)

@@ -12,6 +12,7 @@
 ### Bug Fixes
 
 - Stop sending the language server an edit twice when the buffer was opened in the server before the edit was reported, as when a command edits a buffer and then shows it: the text the buffer was opened with already had the edit, so the server's copy ended up with it twice. ([#568](https://github.com/copilot-emacs/copilot.el/pull/568))
+- Let C-g quit as usual while a next edit suggestion is pending, deactivating the mark and so on, where it only dismissed the suggestion; it still dismisses it too, along with one still on its way, as `copilot-nes-dismiss` now also does. ([#569](https://github.com/copilot-emacs/copilot.el/pull/569))
 
 ## 0.10.2 (2026-12-10)
 

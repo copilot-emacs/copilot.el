@@ -43,7 +43,7 @@
 ;;
 ;; Key bindings (active when a suggestion is pending):
 ;;   TAB   — accept the suggestion
-;;   C-g   — dismiss the suggestion
+;;   C-g   — dismiss the suggestion (and quit as usual)
 
 ;;; Code:
 
@@ -132,14 +132,6 @@ Contains keys :text, :range, :command, and :textDocument.")
 Run `M-x copilot-reinstall-server' to upgrade."
                copilot-nes--min-server-version installed)
        :warning))))
-
-(defun copilot-nes--edit-start-line ()
-  "Return the buffer line number where the current edit start, or nil."
-  (when copilot-nes--edit
-    (let* ((range (plist-get copilot-nes--edit :range))
-           (start (plist-get range :start))
-           (line (plist-get start :line)))
-      (1+ line))))
 
 (defun copilot-nes--log (format &rest args)
   "Record a NES failure, described by FORMAT and ARGS, in the server log.
@@ -345,28 +337,40 @@ meaningless once the text has changed."
     ;; nothing would keep an opened document in sync.
     (when copilot-mode
       (copilot--ensure-doc-open))
-    (let ((uri (copilot--get-uri))
-          (version copilot--doc-version)
-          (pos (copilot--lsp-pos)))
-      (setq copilot-nes--request-id
-            (copilot--async-request
-             'textDocument/copilotInlineEdit
-             (list :textDocument (list :uri uri :version version)
-                   :position pos)
-             :success-fn
-             (lambda (response)
-               ;; Turning the mode off may have raced the response, and
-               ;; nothing would clear a suggestion shown without it.
-               (when copilot-nes-mode
-                 (copilot-nes--handle-response response uri version)))
-             :error-fn
-             (lambda (err)
-               (unless (eql (plist-get err :code) -32800) ; Request canceled
-                 (copilot-nes--log "textDocument/copilotInlineEdit failed: %S"
-                                   err)))
-             :timeout-fn
-             (lambda ()
-               (copilot-nes--log "textDocument/copilotInlineEdit timed out")))))))
+    (let* ((buffer (current-buffer))
+           (uri (copilot--get-uri))
+           (version copilot--doc-version)
+           (pos (copilot--lsp-pos))
+           (id nil)
+           ;; An answered request has nothing left to cancel.  The error
+           ;; and timeout callbacks don't run in BUFFER.
+           (answered (lambda ()
+                       (when (buffer-live-p buffer)
+                         (with-current-buffer buffer
+                           (when (eql copilot-nes--request-id id)
+                             (setq copilot-nes--request-id nil)))))))
+      (setq id (copilot--async-request
+                'textDocument/copilotInlineEdit
+                (list :textDocument (list :uri uri :version version)
+                      :position pos)
+                :success-fn
+                (lambda (response)
+                  (funcall answered)
+                  ;; Turning the mode off may have raced the response, and
+                  ;; nothing would clear a suggestion shown without it.
+                  (when copilot-nes-mode
+                    (copilot-nes--handle-response response uri version)))
+                :error-fn
+                (lambda (err)
+                  (funcall answered)
+                  (unless (eql (plist-get err :code) -32800) ; Request canceled
+                    (copilot-nes--log "textDocument/copilotInlineEdit failed: %S"
+                                      err)))
+                :timeout-fn
+                (lambda ()
+                  (funcall answered)
+                  (copilot-nes--log "textDocument/copilotInlineEdit timed out")))
+            copilot-nes--request-id id))))
 
 ;;
 ;; Accept
@@ -425,8 +429,10 @@ the edit."
 ;;
 
 (defun copilot-nes-dismiss ()
-  "Dismiss the current NES suggestion."
+  "Dismiss the current NES suggestion, and one still on its way."
   (interactive)
+  (copilot-nes--cancel-timer)
+  (copilot-nes--cancel-request)
   (copilot-nes--clear))
 
 ;;
@@ -454,24 +460,35 @@ matter which command produced it."
                    (error-message-string err)))))
 
 (defun copilot-nes--post-command ()
-  "Auto-dismiss a pending suggestion once point wanders away from it.
-Text edits are handled separately via `track-changes'; this only tracks
-cursor movement, which does not modify the buffer."
-  (when copilot-nes--edit
-    (when (and copilot-nes--last-point (/= (point) copilot-nes--last-point))
-      (cl-incf copilot-nes--move-count)
-      (when (or (>= copilot-nes--move-count copilot-nes-auto-dismiss-move-count)
-                (copilot-nes--too-far-p))
-        (copilot-nes--clear))))
+  "Dismiss a suggestion on a quit, or once point wanders away from it.
+Text edits are handled separately via `track-changes'; this tracks
+quitting and cursor movement, neither of which modifies the buffer."
+  (cond
+   ;; C-g quits as usual, deactivating the mark and so on, and drops
+   ;; the suggestion too, along with one still on its way.
+   ((or (memq this-command '(keyboard-quit keyboard-escape-quit))
+        (eq last-command-event ?\C-g))
+    (copilot-nes-dismiss))
+   ((and copilot-nes--edit
+         copilot-nes--last-point
+         (/= (point) copilot-nes--last-point))
+    (cl-incf copilot-nes--move-count)
+    (when (or (>= copilot-nes--move-count copilot-nes-auto-dismiss-move-count)
+              (copilot-nes--too-far-p))
+      (copilot-nes--clear))))
   (setq copilot-nes--last-point (point)))
 
 (defun copilot-nes--too-far-p ()
-  "Return non-nil if point is too far from the current suggestion."
+  "Return non-nil if point is too far from the current suggestion.
+The distance counts from the nearest line of the text the suggestion
+replaces, so moving around inside a long one doesn't count."
   (when copilot-nes--edit
-    (let ((edit-line (copilot-nes--edit-start-line)))
-      (and edit-line
-           (> (abs (- (line-number-at-pos nil t) edit-line))
-              copilot-nes-auto-dismiss-distance)))))
+    (let* ((range (plist-get copilot-nes--edit :range))
+           (first (plist-get (plist-get range :start) :line))
+           (last (plist-get (plist-get range :end) :line))
+           (line (1- (line-number-at-pos nil t))))
+      (> (max (- first line) (- line last) 0)
+         copilot-nes-auto-dismiss-distance))))
 
 (defun copilot-nes--schedule-request ()
   "Schedule a NES request after idle delay."
@@ -541,16 +558,12 @@ a real buffer's `textDocument/didOpen'."
   (let ((map (make-sparse-keymap))
         (accept `(menu-item "" copilot-nes-accept
                              :filter ,(lambda (cmd)
-                                        (when copilot-nes--edit cmd))))
-        (dismiss `(menu-item "" copilot-nes-dismiss
-                              :filter ,(lambda (cmd)
-                                         (when copilot-nes--edit cmd)))))
+                                        (when copilot-nes--edit cmd)))))
     ;; Bind both TAB (C-i) and <tab> (function key) so the binding
     ;; works regardless of whether another mode intercepts <tab>
     ;; before function-key-map translates it to TAB.
     (define-key map (kbd "TAB") accept)
     (define-key map [tab] accept)
-    (define-key map (kbd "C-g") dismiss)
     map)
   "Keymap for `copilot-nes-mode'.
 Bindings only activate when a NES suggestion is pending.")
@@ -593,9 +606,7 @@ otherwise `copilot-nes-mode' produces no suggestions.
         (add-hook 'post-command-hook #'copilot-nes--post-command nil t)
         ;; A server started later is handled by `copilot-nes--on-server-start'.
         (copilot-nes--start-recording))
-    (copilot-nes--cancel-timer)
-    (copilot-nes--cancel-request)
-    (copilot-nes--clear)
+    (copilot-nes-dismiss)
     (when copilot-nes--track-changes-id
       (track-changes-unregister copilot-nes--track-changes-id)
       (setq copilot-nes--track-changes-id nil))

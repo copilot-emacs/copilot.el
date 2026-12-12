@@ -76,9 +76,17 @@ If you are using a MITM proxy which intercepts TLS connections, you may need
 to disable TLS verification.  This can be done by setting a pair
 ':rejectUnauthorized :json-false' in the proxy plist.  For example:
 
-  (:host \"127.0.0.1\" :port 80 :rejectUnauthorized :json-false)"
+  (:host \"127.0.0.1\" :port 80 :rejectUnauthorized :json-false)
+
+Nil leaves the server to the proxy in its environment's HTTPS_PROXY or
+HTTP_PROXY, if any.  Change the value with `setopt' or `customize' to
+have a running server pick it up; a plain `setq' takes effect when the
+server next starts."
   :type '(plist :tag "Uncheck all to disable proxy" :key-type symbol)
   :options '((:host string) (:port integer) (:username string) (:password string))
+  :set #'copilot--lsp-settings-changed
+  ;; Don't run the setter while loading: it calls functions defined below.
+  :initialize #'custom-initialize-default
   :group 'copilot
   :package-version '(copilot . "0.1"))
 
@@ -245,8 +253,9 @@ starting the server warns if a different version is in use."
   "Notify the Copilot LSP that SYMBOL changed to VALUE.
 
 This function will be called by the customization framework when the
-`copilot-lsp-settings' is changed.  When changed with `setq', then this function
-will not be called."
+`copilot-lsp-settings' (or another option that goes into the settings,
+such as `copilot-network-proxy') is changed.  When changed with `setq',
+then this function will not be called."
   (set-default symbol value)
   (when (copilot--connection-alivep)
     (copilot--notify-settings)))
@@ -962,16 +971,46 @@ Return nil when no servers are configured or encoding fails."
           (setq copilot-section (plist-put copilot-section :mcp mcp)))
         (setq github (plist-put github :copilot copilot-section))
         (setq settings (plist-put settings :github github))))
+    ;; The server takes its proxy from the `http' settings, where what
+    ;; `copilot-lsp-settings' puts wins.
+    (when-let* ((proxy (copilot--proxy-http-settings)))
+      (let ((http (plist-get settings :http)))
+        (cl-loop for (key value) on proxy by #'cddr
+                 unless (plist-member http key)
+                 do (setq http (plist-put http key value)))
+        (setq settings (plist-put settings :http http))))
     settings))
+
+(defun copilot--proxy-http-settings ()
+  "Return `copilot-network-proxy' as the server's `http' settings, or nil."
+  (when copilot-network-proxy
+    (let* ((proxy copilot-network-proxy)
+           (username (plist-get proxy :username))
+           (password (plist-get proxy :password))
+           (port (plist-get proxy :port)))
+      `(:proxy ,(concat "http://"
+                        (when username
+                          (concat (url-hexify-string username)
+                                  (when password
+                                    (concat ":" (url-hexify-string password)))
+                                  "@"))
+                        (plist-get proxy :host)
+                        (when port (format ":%s" port)))
+               ,@(when (eq (plist-get proxy :rejectUnauthorized) :json-false)
+                   '(:proxyStrictSSL :json-false))))))
 
 (defun copilot--notify-settings ()
   "Send the effective LSP settings to the server.
-With nothing configured the settings plist is nil, which the JSON-RPC
-layer serializes as null; the server dereferences the settings object
-and logs a TypeError on every start.  Send an empty object instead."
-  (copilot--notify 'workspace/didChangeConfiguration
-                   (list :settings (or (copilot--effective-lsp-settings)
-                                       (make-hash-table)))))
+The server keeps the proxy it was given when the settings have no
+`http' section, so send an empty one when there's no proxy: it has the
+server use the proxy in its environment, as it does when it starts.
+That also keeps the settings from being nil, which the JSON-RPC layer
+serializes as null, and the server logs a TypeError for."
+  (let ((settings (copilot--effective-lsp-settings)))
+    (unless (plist-member settings :http)
+      (setq settings (plist-put settings :http (make-hash-table))))
+    (copilot--notify 'workspace/didChangeConfiguration
+                     (list :settings settings))))
 
 (defun copilot--client-capabilities ()
   "Return the client capabilities sent in the `initialize' request.
@@ -1035,9 +1074,7 @@ You can install the pinned version with `M-x copilot-reinstall-server` or remove
          (:editorInfo
           (:name "Emacs" :version ,emacs-version)
           :editorPluginInfo
-          (:name "copilot.el" :version ,(or (package-get-version) "unknown"))
-          ,@(when copilot-network-proxy
-              `(:networkProxy ,copilot-network-proxy))))))
+          (:name "copilot.el" :version ,(or (package-get-version) "unknown"))))))
     (copilot--notify 'initialized '())
     (copilot--notify-settings)
     (add-hook 'kill-emacs-hook #'copilot--shutdown-server-at-exit)
@@ -1570,10 +1607,13 @@ Each request METHOD can have only one HANDLER."
   (puthash method handler copilot--request-handlers))
 
 (defun copilot--handle-request (_ method msg)
-  "Handle MSG of type METHOD by calling the appropriate registered handler."
-  (let ((handler (gethash method copilot--request-handlers)))
-    (when handler
-      (funcall handler msg))))
+  "Handle MSG of type METHOD by calling the appropriate registered handler.
+A METHOD with no handler gets a MethodNotFound error, as the protocol
+asks: the server can tell that from an answer, where it can't tell a
+null result from one."
+  (if-let* ((handler (gethash method copilot--request-handlers)))
+      (funcall handler msg)
+    (jsonrpc-error :code -32601 :message (format "Unhandled method %s" method))))
 
 (defvar copilot--notification-handlers (make-hash-table :test 'equal)
   "Hash table storing lists of notification handlers.")

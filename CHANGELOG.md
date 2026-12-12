@@ -14,6 +14,7 @@
 - Stop sending the language server an edit twice when the buffer was opened in the server before the edit was reported, as when a command edits a buffer and then shows it: the text the buffer was opened with already had the edit, so the server's copy ended up with it twice. ([#568](https://github.com/copilot-emacs/copilot.el/pull/568))
 - Let C-g quit as usual while a next edit suggestion is pending, deactivating the mark and so on, where it only dismissed the suggestion; it still dismisses it too, along with one still on its way, as `copilot-nes-dismiss` now also does. ([#569](https://github.com/copilot-emacs/copilot.el/pull/569))
 - Count how far point is from a next edit suggestion from the nearest line of the text it replaces, rather than from its first line, so moving well into a suggestion longer than `copilot-nes-auto-dismiss-distance` lines no longer dismisses it. ([#569](https://github.com/copilot-emacs/copilot.el/pull/569))
+- Answer a request from the language server that copilot.el doesn't handle with a MethodNotFound error, as the protocol asks, instead of a null result, which the server can take for an answer: a null `copilot/readMcpSamplingConfig` reply failed with "is not iterable" rather than as a request the client can't answer. ([#569](https://github.com/copilot-emacs/copilot.el/pull/569))
 
 ## 0.10.2 (2026-12-10)
 

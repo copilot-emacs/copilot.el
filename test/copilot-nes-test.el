@@ -440,13 +440,51 @@ for text shown after it."
       (with-temp-buffer
         (setq copilot-nes--edit nil)
         (copilot-nes-dismiss)
-        (expect copilot-nes--edit :to-equal nil))))
+        (expect copilot-nes--edit :to-equal nil)))
+
+    (it "also cancels a suggestion still on its way"
+      (with-temp-buffer
+        (spy-on 'copilot--cancel-request)
+        (setq copilot-nes--request-id 42
+              copilot-nes--timer (run-with-idle-timer 60 nil #'ignore))
+        (copilot-nes-dismiss)
+        (expect 'copilot--cancel-request :to-have-been-called-with 42)
+        (expect copilot-nes--request-id :to-be nil)
+        (expect copilot-nes--timer :to-be nil))))
 
   ;;
   ;; Auto-dismiss
   ;;
 
   (describe "copilot-nes--post-command"
+    (it "dismisses the suggestion when C-g quits"
+      (with-temp-buffer
+        (insert "hello\n")
+        (goto-char (point-min))
+        (spy-on 'copilot--notify)
+        (copilot-nes--display (list :text "x"
+                                    :range (list :start (list :line 0 :character 0)
+                                                 :end (list :line 0 :character 1))
+                                    :command nil))
+        (let ((this-command 'keyboard-quit))
+          (copilot-nes--post-command))
+        (expect copilot-nes--edit :to-be nil)
+        (expect copilot-nes--overlays :to-be nil)))
+
+    (it "cancels a suggestion still on its way when C-g quits"
+      (with-temp-buffer
+        (spy-on 'copilot--cancel-request)
+        (setq copilot-nes--request-id 42)
+        (let ((this-command 'keyboard-quit))
+          (copilot-nes--post-command))
+        (expect 'copilot--cancel-request :to-have-been-called-with 42)
+        (expect copilot-nes--request-id :to-be nil)))
+
+    (it "leaves C-g to `keyboard-quit' while a suggestion is pending"
+      (with-temp-buffer
+        (setq copilot-nes--edit (list :text "x"))
+        (expect (lookup-key copilot-nes-mode-map (kbd "C-g")) :to-be nil)))
+
     (it "increments move count when point actually moves"
       (with-temp-buffer
         (insert "hello\nworld\n")
@@ -780,6 +818,34 @@ for text shown after it."
                     (buffer-string))
                   :to-match "copilotInlineEdit failed.*Unhandled method")
           (kill-buffer "*copilot-language-server-log*"))))
+
+    (it "forgets a request once it's answered, leaving nothing to cancel"
+      (with-temp-buffer
+        (insert "hello\n")
+        (copilot-nes--request)
+        (expect copilot-nes--request-id :to-equal 1)
+        (funcall (plist-get (nthcdr 3 (spy-calls-args-for
+                                       'jsonrpc--async-request-1 0))
+                            :success-fn)
+                 '(:edits []))
+        (expect copilot-nes--request-id :to-be nil)))
+
+    (it "forgets a failed request in the buffer that made it"
+      (let ((buffer (generate-new-buffer " *nes-request*")))
+        (unwind-protect
+            (progn
+              (with-current-buffer buffer
+                (insert "hello\n")
+                (copilot-nes--request))
+              ;; jsonrpc runs the error callback in a buffer of its own.
+              (with-temp-buffer
+                (funcall (plist-get (nthcdr 3 (spy-calls-args-for
+                                               'jsonrpc--async-request-1 0))
+                                    :error-fn)
+                         '(:code -32800 :message "Request canceled")))
+              (expect (buffer-local-value 'copilot-nes--request-id buffer)
+                      :to-be nil))
+          (kill-buffer buffer))))
 
     (it "records a timeout in the server log, not the echo area"
       (with-temp-buffer

@@ -1123,6 +1123,47 @@ Return the resulting `user-error' message string."
               :to-be t)))
 
   (describe "copilot--effective-lsp-settings"
+    (it "sends `copilot-network-proxy' as the server's `http' settings"
+      (let ((copilot-completion-model nil)
+            (copilot-mcp-servers nil)
+            (copilot-lsp-settings nil)
+            (copilot-network-proxy '(:host "127.0.0.1" :port 7890)))
+        (expect (copilot--effective-lsp-settings)
+                :to-equal '(:http (:proxy "http://127.0.0.1:7890")))))
+
+    (it "puts the proxy's credentials in its URL, escaped"
+      (let ((copilot-network-proxy '(:host "proxy" :port 80
+                                     :username "me@corp" :password "p:ss/w")))
+        (expect (plist-get (copilot--proxy-http-settings) :proxy)
+                :to-equal "http://me%40corp:p%3Ass%2Fw@proxy:80")))
+
+    (it "turns `:rejectUnauthorized :json-false' into `proxyStrictSSL'"
+      (let ((copilot-network-proxy '(:host "proxy" :port 80
+                                     :rejectUnauthorized :json-false)))
+        (expect (copilot--proxy-http-settings)
+                :to-equal '(:proxy "http://proxy:80"
+                            :proxyStrictSSL :json-false))))
+
+    (it "keeps a proxy given in `copilot-lsp-settings'"
+      (let ((copilot-completion-model nil)
+            (copilot-mcp-servers nil)
+            (copilot-lsp-settings '(:http (:proxy "http://other:3128")))
+            (copilot-network-proxy '(:host "127.0.0.1" :port 7890)))
+        (expect (copilot--effective-lsp-settings)
+                :to-equal '(:http (:proxy "http://other:3128")))))
+
+    (it "adds the proxy to an `http' section in `copilot-lsp-settings'"
+      (let* ((copilot-completion-model nil)
+             (copilot-mcp-servers nil)
+             (copilot-lsp-settings '(:http (:noProxy ["localhost"])))
+             (copilot-network-proxy '(:host "127.0.0.1" :port 7890))
+             (http (plist-get (copilot--effective-lsp-settings) :http)))
+        (expect (plist-get http :noProxy) :to-equal ["localhost"])
+        (expect (plist-get http :proxy) :to-equal "http://127.0.0.1:7890")
+        ;; The user's own value is left alone.
+        (expect copilot-lsp-settings
+                :to-equal '(:http (:noProxy ["localhost"])))))
+
     (it "returns copilot-lsp-settings unchanged when completion model is nil"
       (let ((copilot-completion-model nil)
             (copilot-lsp-settings '(:foo "bar")))
@@ -1213,17 +1254,21 @@ Return the resulting `user-error' message string."
       (spy-on 'copilot--connection-alivep :and-return-value t)
       (spy-on 'jsonrpc-notify))
 
-    (it "sends an empty object rather than null when nothing is configured"
+    (it "sends only an empty `http' section when nothing is configured"
+      ;; Not null, which the server logs a TypeError for.
       (let ((copilot-completion-model nil)
             (copilot-mcp-servers nil)
             (copilot-lsp-settings nil)
+            (copilot-network-proxy nil)
             (copilot--connection t))
         (copilot--notify-settings)
         (let* ((args (spy-calls-args-for 'jsonrpc-notify 0))
-               (settings (plist-get (nth 2 args) :settings)))
+               (settings (plist-get (nth 2 args) :settings))
+               (http (plist-get settings :http)))
           (expect (nth 1 args) :to-equal 'workspace/didChangeConfiguration)
-          (expect (hash-table-p settings) :to-be-truthy)
-          (expect (hash-table-count settings) :to-equal 0))))
+          (expect (length settings) :to-equal 2)
+          (expect (hash-table-p http) :to-be-truthy)
+          (expect (hash-table-count http) :to-equal 0))))
 
     (it "sends the effective settings when something is configured"
       (let ((copilot-completion-model nil)
@@ -1231,9 +1276,11 @@ Return the resulting `user-error' message string."
             (copilot-lsp-settings '(:foo "bar"))
             (copilot--connection t))
         (copilot--notify-settings)
-        (expect (plist-get (nth 2 (spy-calls-args-for 'jsonrpc-notify 0))
-                           :settings)
-                :to-equal '(:foo "bar")))))
+        (expect (plist-get (plist-get (nth 2 (spy-calls-args-for
+                                              'jsonrpc-notify 0))
+                                      :settings)
+                           :foo)
+                :to-equal "bar"))))
 
   (describe "copilot--mcp-settings-json"
     (it "returns nil when no servers are configured"
@@ -1329,6 +1376,39 @@ Return the resulting `user-error' message string."
   ;; Settings change
   ;;
 
+  (describe "setting `copilot-network-proxy'"
+    (before-each
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc-notify))
+
+    (it "sends a customized proxy to a running server"
+      (let ((copilot-completion-model nil)
+            (copilot-mcp-servers nil)
+            (copilot-lsp-settings nil)
+            (copilot-network-proxy nil)
+            (copilot--connection t))
+        ;; What `setopt' and `customize-set-variable' call.
+        (funcall (get 'copilot-network-proxy 'custom-set)
+                 'copilot-network-proxy '(:host "127.0.0.1" :port 7890))
+        (expect (plist-get (nth 2 (spy-calls-args-for 'jsonrpc-notify 0))
+                           :settings)
+                :to-equal '(:http (:proxy "http://127.0.0.1:7890")))))
+
+    (it "has a running server drop the proxy once it's turned off"
+      (let ((copilot-completion-model nil)
+            (copilot-mcp-servers nil)
+            (copilot-lsp-settings nil)
+            (copilot-network-proxy '(:host "127.0.0.1" :port 7890))
+            (copilot--connection t))
+        (funcall (get 'copilot-network-proxy 'custom-set)
+                 'copilot-network-proxy nil)
+        (let ((http (plist-get (plist-get (nth 2 (spy-calls-args-for
+                                                   'jsonrpc-notify 0))
+                                          :settings)
+                               :http)))
+          (expect (hash-table-p http) :to-be-truthy)
+          (expect (hash-table-count http) :to-equal 0)))))
+
   (describe "copilot--lsp-settings-changed"
     (it "does not restart the server"
       (let ((copilot--connection nil))
@@ -1353,9 +1433,11 @@ Return the resulting `user-error' message string."
         (funcall (or (get 'copilot-completion-model 'custom-set) #'set-default)
                  'copilot-completion-model "gpt-4o")
         (expect copilot-completion-model :to-equal "gpt-4o")
-        (expect (plist-get (nth 2 (spy-calls-args-for 'jsonrpc-notify 0))
-                           :settings)
-                :to-equal '(:github (:copilot (:selectedCompletionModel "gpt-4o")))))))
+        (expect (plist-get (plist-get (nth 2 (spy-calls-args-for
+                                              'jsonrpc-notify 0))
+                                      :settings)
+                           :github)
+                :to-equal '(:copilot (:selectedCompletionModel "gpt-4o"))))))
 
   ;;
   ;; Workspace root

@@ -485,6 +485,8 @@ For example:
 (setq copilot-network-proxy '(:host "127.0.0.1" :port 7890))
 ```
 
+Set it with `setopt` (or Customize) to change the proxy of a server that's already running. With no proxy set, the server uses the one in the `HTTPS_PROXY` or `HTTP_PROXY` environment variable, if any.
+
 #### TLS-inspecting proxies and self-signed certificates
 
 If your network runs a TLS-inspecting proxy or firewall (Zscaler and the like) or uses a self-signed certificate, the language server's own HTTPS connection to GitHub can fail. This usually shows up as `copilot-login` reporting a timeout (`Authentication failure: Timed out`), because the server never manages to reach GitHub. There are two ways to handle it.

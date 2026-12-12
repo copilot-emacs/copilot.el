@@ -2,7 +2,6 @@
 [![MELPA](http://melpa.org/packages/copilot-badge.svg)](http://melpa.org/#/copilot)
 [![MELPA Stable](http://stable.melpa.org/packages/copilot-badge.svg)](http://stable.melpa.org/#/copilot)
 [![CI](https://github.com/copilot-emacs/copilot.el/actions/workflows/test.yml/badge.svg)](https://github.com/copilot-emacs/copilot.el/actions/workflows/test.yml)
-[![GitHub Sponsors](https://img.shields.io/github/sponsors/bbatsov?style=flat&logo=github&label=Sponsors&color=ea4aaa)](https://github.com/sponsors/bbatsov)
 
 # Copilot.el
 
@@ -21,6 +20,17 @@ single global server is shared across all buffers and projects. See
 > [!NOTE]
 >
 > You need access to [GitHub Copilot][] to use this plugin. The service introduced a free tier in early 2025.
+
+-----------
+[![GitHub Sponsors](https://img.shields.io/github/sponsors/bbatsov?style=flat&logo=github&label=Sponsors&color=ea4aaa)](https://github.com/sponsors/bbatsov)
+[![Patreon](https://img.shields.io/badge/patreon-donate-orange.svg)](https://www.patreon.com/bbatsov)
+[![Paypal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_SM.gif)](https://www.paypal.me/bbatsov)
+
+Bozhidar (a.k.a. Bug, copilot.el's maintainer) spends a lot of time keeping
+copilot.el in step with the Copilot language server, which ships new releases
+several times a week. That's a lot of work and not all of it is fun!
+
+**Please consider [supporting financially copilot.el's ongoing development](#funding).**
 
 ## Requirements
 
@@ -968,12 +978,20 @@ Current maintainer: [@bbatsov][].
 
 Retired maintainers: [@zerolfx][], [@emil-vdw][], [@jcs090218][], [@rakotomandimby][].
 
-## Supporting the Development
+## Funding
 
-`copilot.el` is built and maintained by volunteers in their spare time. If you find it useful,
-please consider supporting its continued development.
+While copilot.el is free software and will always be, the project would benefit
+immensely from some funding. The Copilot language server changes all the time,
+and keeping up with it (new protocol features, settings that move around, the
+occasional breaking change) is steady work that's hard to fit into spare time.
+Funding buys more of that time, and makes room for the bigger features that
+need more than a free evening.
 
-Here are the ways in which you can support the project:
+We welcome both individual and corporate sponsors! If you're working in a
+company that's making significant use of copilot.el, we'd appreciate it if you
+suggest to your company to become a sponsor.
+
+You can support the development of copilot.el via:
 
 - [GitHub Sponsors](https://github.com/sponsors/bbatsov) (recurring or one-time donations)
 - [Patreon](https://www.patreon.com/bbatsov) (recurring donations)

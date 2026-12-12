@@ -711,6 +711,30 @@ for text shown after it."
               (list :range (list :start (list :line 0 :character 0)
                                   :end (list :line 0 :character 4))))
         (let ((copilot-nes-auto-dismiss-distance 40))
+          (expect (copilot-nes--too-far-p) :to-be-truthy))))
+
+    (it "returns nil anywhere inside a long edit"
+      (with-temp-buffer
+        (dotimes (_ 100) (insert "line\n"))
+        (goto-char (point-min))
+        (forward-line 60)
+        (setq copilot-nes--edit
+              (list :range (list :start (list :line 0 :character 0)
+                                 :end (list :line 90 :character 4))))
+        (let ((copilot-nes-auto-dismiss-distance 40))
+          (expect (copilot-nes--too-far-p) :not :to-be-truthy))))
+
+    (it "counts the distance below an edit from its last line"
+      (with-temp-buffer
+        (dotimes (_ 100) (insert "line\n"))
+        (goto-char (point-min))
+        (forward-line 45)
+        (setq copilot-nes--edit
+              (list :range (list :start (list :line 0 :character 0)
+                                 :end (list :line 10 :character 4))))
+        (let ((copilot-nes-auto-dismiss-distance 40))
+          (expect (copilot-nes--too-far-p) :not :to-be-truthy)
+          (forward-line 10)
           (expect (copilot-nes--too-far-p) :to-be-truthy)))))
 
   ;;

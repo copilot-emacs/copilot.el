@@ -133,14 +133,6 @@ Run `M-x copilot-reinstall-server' to upgrade."
                copilot-nes--min-server-version installed)
        :warning))))
 
-(defun copilot-nes--edit-start-line ()
-  "Return the buffer line number where the current edit start, or nil."
-  (when copilot-nes--edit
-    (let* ((range (plist-get copilot-nes--edit :range))
-           (start (plist-get range :start))
-           (line (plist-get start :line)))
-      (1+ line))))
-
 (defun copilot-nes--log (format &rest args)
   "Record a NES failure, described by FORMAT and ARGS, in the server log.
 NES asks for a suggestion after every idle pause, so reporting each
@@ -487,12 +479,16 @@ quitting and cursor movement, neither of which modifies the buffer."
   (setq copilot-nes--last-point (point)))
 
 (defun copilot-nes--too-far-p ()
-  "Return non-nil if point is too far from the current suggestion."
+  "Return non-nil if point is too far from the current suggestion.
+The distance counts from the nearest line of the text the suggestion
+replaces, so moving around inside a long one doesn't count."
   (when copilot-nes--edit
-    (let ((edit-line (copilot-nes--edit-start-line)))
-      (and edit-line
-           (> (abs (- (line-number-at-pos nil t) edit-line))
-              copilot-nes-auto-dismiss-distance)))))
+    (let* ((range (plist-get copilot-nes--edit :range))
+           (first (plist-get (plist-get range :start) :line))
+           (last (plist-get (plist-get range :end) :line))
+           (line (1- (line-number-at-pos nil t))))
+      (> (max (- first line) (- line last) 0)
+         copilot-nes-auto-dismiss-distance))))
 
 (defun copilot-nes--schedule-request ()
   "Schedule a NES request after idle delay."

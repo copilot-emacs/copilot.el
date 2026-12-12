@@ -1917,6 +1917,15 @@ Return the resulting `user-error' message string."
                               '(:uri "https://example.com"))))
         (expect (plist-get result :success) :to-equal :json-false))))
 
+  (describe "copilot--handle-request"
+    (it "answers a request it has no handler for with MethodNotFound"
+      (let ((err (condition-case err
+                     (copilot--handle-request nil 'copilot/unknownRequest nil)
+                   (jsonrpc-error err))))
+        (expect (alist-get 'jsonrpc-error-code (cdr err)) :to-equal -32601)
+        (expect (alist-get 'jsonrpc-error-message (cdr err))
+                :to-match "copilot/unknownRequest"))))
+
   ;;
   ;; $/progress handler
   ;;

@@ -1570,10 +1570,13 @@ Each request METHOD can have only one HANDLER."
   (puthash method handler copilot--request-handlers))
 
 (defun copilot--handle-request (_ method msg)
-  "Handle MSG of type METHOD by calling the appropriate registered handler."
-  (let ((handler (gethash method copilot--request-handlers)))
-    (when handler
-      (funcall handler msg))))
+  "Handle MSG of type METHOD by calling the appropriate registered handler.
+A METHOD with no handler gets a MethodNotFound error, as the protocol
+asks: the server can tell that from an answer, where it can't tell a
+null result from one."
+  (if-let* ((handler (gethash method copilot--request-handlers)))
+      (funcall handler msg)
+    (jsonrpc-error :code -32601 :message (format "Unhandled method %s" method))))
 
 (defvar copilot--notification-handlers (make-hash-table :test 'equal)
   "Hash table storing lists of notification handlers.")

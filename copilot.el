@@ -257,8 +257,7 @@ This function will be called by the customization framework when the
 such as `copilot-network-proxy') is changed.  When changed with `setq',
 then this function will not be called."
   (set-default symbol value)
-  (when (copilot--connection-alivep)
-    (copilot--notify-settings)))
+  (copilot--notify-settings))
 
 (defcustom copilot-lsp-settings nil
   "Settings for the Copilot LSP server.
@@ -337,6 +336,9 @@ server is updated; a plain `setq' takes effect only on restart."
 
 (defvar copilot--connection nil
   "Copilot server jsonrpc connection instance.")
+
+(defvar copilot--enterprise-sent nil
+  "Non-nil when the server was last sent a `github-enterprise' section.")
 
 (defvar copilot--post-command-timer nil)
 (defvar-local copilot--last-doc-version 0
@@ -866,10 +868,11 @@ Returns the request ID (a number) so callers can cancel the request later."
                                         ,@filtered-args))))))
 
 (defun copilot--reset-server-state ()
-  "Forget what the server had: its open documents and running progress.
-A server that has just started, or replaced one that died, has neither."
+  "Forget what the server had: its open documents, settings and progress.
+A server that has just started, or replaced one that died, has none."
   (setq copilot--opened-buffers nil
-        copilot--workspace-folders nil)
+        copilot--workspace-folders nil
+        copilot--enterprise-sent nil)
   (clrhash copilot--progress-sessions)
   (clrhash copilot--progress-tokens))
 
@@ -953,24 +956,27 @@ Return nil when no servers are configured or encoding fails."
        nil))))
 
 (defun copilot--effective-lsp-settings ()
-  "Return the effective LSP settings, including completion model and MCP."
+  "Return the effective LSP settings, including completion model and MCP.
+They always have a `github.copilot' section with an MCP config, so a
+model or MCP servers that have been unset reach the server too."
   ;; `plist-put' below edits the nested plists in place, so copy them
   ;; all, or the model would be written into the user's own value.
-  (let ((settings (copy-tree copilot-lsp-settings))
-        (mcp (copilot--mcp-settings-json)))
-    (when (or copilot-completion-model mcp)
-      (let* ((github (or (plist-get settings :github) '()))
-             (copilot-section (or (plist-get github :copilot) '())))
-        (when copilot-completion-model
-          (setq copilot-section (plist-put copilot-section :selectedCompletionModel copilot-completion-model)))
-        ;; The server reads github.copilot.mcp as a JSON *string* (it
-        ;; checks the type and JSON-parses it), so this must stay a
-        ;; serialized string rather than a nested object like the other
-        ;; settings keys.
-        (when mcp
-          (setq copilot-section (plist-put copilot-section :mcp mcp)))
-        (setq github (plist-put github :copilot copilot-section))
-        (setq settings (plist-put settings :github github))))
+  (let* ((settings (copy-tree copilot-lsp-settings))
+         (github (plist-get settings :github))
+         (copilot-section (plist-get github :copilot)))
+    (when copilot-completion-model
+      (setq copilot-section (plist-put copilot-section :selectedCompletionModel copilot-completion-model)))
+    ;; The server reads github.copilot.mcp as a JSON *string* (it
+    ;; checks the type and JSON-parses it), so this must stay a
+    ;; serialized string rather than a nested object like the other
+    ;; settings keys.
+    (setq copilot-section
+          (plist-put copilot-section :mcp
+                     (or (copilot--mcp-settings-json)
+                         (plist-get copilot-section :mcp)
+                         "{}")))
+    (setq settings (plist-put settings :github
+                              (plist-put github :copilot copilot-section)))
     ;; The server takes its proxy from the `http' settings, where what
     ;; `copilot-lsp-settings' puts wins.
     (when-let* ((proxy (copilot--proxy-http-settings)))
@@ -1000,17 +1006,30 @@ Return nil when no servers are configured or encoding fails."
                    '(:proxyStrictSSL :json-false))))))
 
 (defun copilot--notify-settings ()
-  "Send the effective LSP settings to the server.
-The server keeps the proxy it was given when the settings have no
-`http' section, so send an empty one when there's no proxy: it has the
-server use the proxy in its environment, as it does when it starts.
-That also keeps the settings from being nil, which the JSON-RPC layer
-serializes as null, and the server logs a TypeError for."
-  (let ((settings (copilot--effective-lsp-settings)))
-    (unless (plist-member settings :http)
-      (setq settings (plist-put settings :http (make-hash-table))))
-    (copilot--notify 'workspace/didChangeConfiguration
-                     (list :settings settings))))
+  "Send the effective LSP settings to the server, if it's running.
+A server that starts later gets them as it starts.
+
+The server keeps what it was given for a section the settings leave
+out, so send the `http' and `github-enterprise' sections, which may
+have been cleared since, empty.
+
+An empty `http' section, when there's no proxy, has the server use the
+proxy in its environment, as it does when it starts.
+
+An empty `github-enterprise' section goes only after settings that had
+one: it resets the server to github.com, also when it started with the
+URLs of a GitHub Codespace on another host."
+  (when (copilot--connection-alivep)
+    (let ((settings (copilot--effective-lsp-settings)))
+      (unless (plist-member settings :http)
+        (setq settings (plist-put settings :http (make-hash-table))))
+      (if (plist-get settings :github-enterprise)
+          (setq copilot--enterprise-sent t)
+        (when copilot--enterprise-sent
+          (setq settings (plist-put settings :github-enterprise (make-hash-table))
+                copilot--enterprise-sent nil)))
+      (jsonrpc-notify copilot--connection 'workspace/didChangeConfiguration
+                      (list :settings settings)))))
 
 (defun copilot--client-capabilities ()
   "Return the client capabilities sent in the `initialize' request.

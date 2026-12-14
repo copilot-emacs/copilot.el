@@ -168,7 +168,8 @@ LSP lines count from the start of the buffer, narrowed or not."
 ;;
 
 (defun copilot-nes--clear ()
-  "Clear the current NES suggestion and overlays."
+  "Clear the current NES suggestion and overlays.
+This tells the server nothing; `copilot-nes--drop' does."
   (mapc #'delete-overlay copilot-nes--overlays)
   (setq copilot-nes--overlays nil)
   (setq copilot-nes--edit nil)
@@ -177,10 +178,12 @@ LSP lines count from the start of the buffer, narrowed or not."
 
 (defun copilot-nes--report (edit outcome)
   "Tell the server what became of EDIT, a suggestion it made.
-OUTCOME is `accepted'.  The command the server attaches to EDIT is the
-one for inline completions, which looks the suggestion up among those
-and doesn't find it, so the next edit suggestion command is sent
-instead, with the id the attached one carries."
+OUTCOME is `accepted', `rejected' or `ignored'.  The command the
+server attaches to EDIT is the one for inline completions, which looks
+the suggestion up among those and doesn't find it, so the next edit
+suggestion commands are sent instead, with the id the attached one
+carries.  Servers before 1.445.0 have no command for a suggestion
+rejected or ignored, so reporting one there fails, into the server log."
   (when-let* ((id (car (append (plist-get (plist-get edit :command)
                                           :arguments)
                                nil)))
@@ -190,11 +193,21 @@ instead, with the id the attached one carries."
     (copilot--async-request
      'workspace/executeCommand
      (list :command (pcase-exhaustive outcome
-                      ('accepted "github.copilot.didAcceptNextEditSuggestionItem"))
+                      ('accepted "github.copilot.didAcceptNextEditSuggestionItem")
+                      ('rejected "github.copilot.didRejectNextEditSuggestionItem")
+                      ('ignored "github.copilot.didIgnoreNextEditSuggestionItem"))
            :arguments (vector id))
      :error-fn (lambda (err)
                  (copilot-nes--log "Reporting a suggestion %s failed: %S"
                                    outcome err)))))
+
+(defun copilot-nes--drop (&optional outcome)
+  "Clear the current NES suggestion, telling the server it was OUTCOME.
+OUTCOME is `rejected', for one the user turned down, or `ignored', the
+default, for one they let go by."
+  (when copilot-nes--edit
+    (copilot-nes--report copilot-nes--edit (or outcome 'ignored))
+    (copilot-nes--clear)))
 
 (defun copilot-nes--shadow-completion-p ()
   "Return non-nil when a pending NES suggestion should hide completions.
@@ -293,7 +306,7 @@ Only the parts that actually change are highlighted (see
 whole.  An EDIT that changes nothing, or that lies outside the
 accessible portion of a narrowed buffer, is dropped rather than left
 pending, invisible."
-  (copilot-nes--clear)
+  (copilot-nes--drop)
   (when-let* ((hunks (copilot--dbind (text range) edit
                        (let* ((region (copilot-nes--range-to-region range))
                               (beg (car region)))
@@ -315,7 +328,10 @@ pending, invisible."
     (copilot--dbind (command) edit
       (when command
         (copilot--notify 'textDocument/didShowInlineEdit
-                         (list :item (list :command command)))))))
+                         (list :item (list :command command)
+                               ;; How it's shown, the server's own name
+                               ;; for it in its docs.
+                               :viewKind "inlineDiff"))))))
 
 ;;
 ;; Request
@@ -349,7 +365,7 @@ meaningless once the text has changed."
 (defun copilot-nes--request ()
   "Request a NES suggestion from the Copilot server."
   (interactive)
-  (copilot-nes--clear)
+  (copilot-nes--drop)
   ;; A request still in flight is for text that has changed since.
   (copilot-nes--cancel-request)
   (when (copilot--connection-alivep)
@@ -424,7 +440,7 @@ the edit."
       (cond
        ;; Narrowing has hidden the edit since it was shown.
        ((not (<= (point-min) beg end (point-max)))
-        (copilot-nes--clear))
+        (copilot-nes--drop))
        ((not near-edit)
         ;; Jump to the change so the user can see what they're accepting
         (push-mark nil t)
@@ -446,11 +462,13 @@ the edit."
 ;;
 
 (defun copilot-nes-dismiss ()
-  "Dismiss the current NES suggestion, and one still on its way."
+  "Dismiss the current NES suggestion, and one still on its way.
+The server is told the suggestion was rejected: if it was showing for
+over a second, the server doesn't suggest that edit again."
   (interactive)
   (copilot-nes--cancel-timer)
   (copilot-nes--cancel-request)
-  (copilot-nes--clear))
+  (copilot-nes--drop 'rejected))
 
 ;;
 ;; Auto-triggering
@@ -469,8 +487,7 @@ matter which command produced it."
       (progn
         ;; We don't need the change details, but must fetch to re-arm the tracker.
         (track-changes-fetch id #'ignore)
-        (when copilot-nes--edit
-          (copilot-nes--clear))
+        (copilot-nes--drop)
         (copilot-nes--schedule-request))
     (error
      (copilot--log 'error "NES change fetch failed: %s"
@@ -492,7 +509,7 @@ quitting and cursor movement, neither of which modifies the buffer."
     (cl-incf copilot-nes--move-count)
     (when (or (>= copilot-nes--move-count copilot-nes-auto-dismiss-move-count)
               (copilot-nes--too-far-p))
-      (copilot-nes--clear))))
+      (copilot-nes--drop))))
   (setq copilot-nes--last-point (point)))
 
 (defun copilot-nes--too-far-p ()
@@ -623,7 +640,10 @@ otherwise `copilot-nes-mode' produces no suggestions.
         (add-hook 'post-command-hook #'copilot-nes--post-command nil t)
         ;; A server started later is handled by `copilot-nes--on-server-start'.
         (copilot-nes--start-recording))
-    (copilot-nes-dismiss)
+    (copilot-nes--cancel-timer)
+    (copilot-nes--cancel-request)
+    ;; Turning the mode off isn't turning the suggestion down.
+    (copilot-nes--drop)
     (when copilot-nes--track-changes-id
       (track-changes-unregister copilot-nes--track-changes-id)
       (setq copilot-nes--track-changes-id nil))

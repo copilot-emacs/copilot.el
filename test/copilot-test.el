@@ -1733,6 +1733,18 @@ Return the resulting `user-error' message string."
                                     '(:type "info" :message "fyi"))
       (expect 'copilot--log :to-have-been-called-with 'info "%s" "fyi")))
 
+  (describe "$/copilot/rateLimitWarning handler"
+    (it "warns with the server's message"
+      (spy-on 'copilot--log)
+      (copilot--handle-notification
+       nil '$/copilot/rateLimitWarning
+       '(:type "session"
+         :rateLimit (:entitlement 100 :percentRemaining 10
+                     :resetDate "2026-12-14T18:00:00.000Z")
+         :message "You've used 90% of your session rate limit."))
+      (expect 'copilot--log :to-have-been-called-with
+              'warning "%s" "You've used 90% of your session rate limit.")))
+
   ;;
   ;; Public code citations (#471)
   ;;

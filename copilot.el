@@ -1738,6 +1738,15 @@ null result from one."
                          'warning 'info)
                      "%s" message)))))
 
+;; Sent after a chat reply once a session's or week's use of the rate
+;; limit passes 50%, 75%, 90% or 95%, with a message saying how much is
+;; used and when it resets.
+(copilot-on-notification
+ '$/copilot/rateLimitWarning
+ (lambda (msg)
+   (when-let* ((message (plist-get msg :message)))
+     (copilot--log 'warning "%s" message))))
+
 (defun copilot--quota-snapshot-string (label snapshot)
   "Return a one-line description of quota SNAPSHOT under LABEL, or nil.
 SNAPSHOT is a plist with :percentRemaining and :unlimited."

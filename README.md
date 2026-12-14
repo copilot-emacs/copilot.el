@@ -713,6 +713,7 @@ A few commonly tweaked variables:
 | `PanelSolution` / `PanelSolutionsDone` | Supported | Panel completion results |
 | `copilot/quotaChange` | Supported | Usage quota, shown by `copilot-quota` |
 | `copilot/quotaWarning` | Supported | Quota warnings, echoed as messages |
+| `$/copilot/rateLimitWarning` | Supported | Chat rate limit warnings, echoed as messages |
 | `copilot/ipCodeCitation` | Supported | Public code references (`copilot-list-code-references`) |
 | `copilot/mcpTools` | Supported | MCP server status (`copilot-chat-list-mcp-tools`) |
 

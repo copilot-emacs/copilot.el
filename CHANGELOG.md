@@ -2,6 +2,10 @@
 
 ## main (unreleased)
 
+### New Features
+
+- Show the language server's chat rate limit warnings, sent once a session's or week's use passes 50%, 75%, 90% and 95%, in the echo area. ([#573](https://github.com/copilot-emacs/copilot.el/pull/573))
+
 ### Changes
 
 - Send the language server whole buffers, however large, instead of the `copilot-max-char` characters around point it got of a larger one: edits outside them went out against the wrong lines and corrupted its copy of the file, and completions and next edit suggestions there pointed at text it didn't have. ([#568](https://github.com/copilot-emacs/copilot.el/pull/568))

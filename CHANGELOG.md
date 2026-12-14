@@ -12,6 +12,9 @@
   - `global-copilot-mode` doesn't turn on in buffers over `copilot-max-char` characters, whose default goes up from 100,000 to 1,000,000, as sending the server a large buffer stalls Emacs for a moment.
   - Copilot Chat no longer attaches up to `copilot-max-char` characters of the buffer to each message, which the server never read: it reads its own copy.
   - `copilot-max-char-warning-disable` is obsolete, as there's no warning about a buffer's size any more.
+- Tell the language server what became of each next edit suggestion, and that it's shown as an inline diff. ([#574](https://github.com/copilot-emacs/copilot.el/pull/574))
+  - One dismissed with C-g or `copilot-nes-dismiss` is rejected, and the server doesn't suggest that edit again.
+  - One dropped by an edit, by moving away from it or by a newer suggestion is ignored, and can be suggested again: the server took every suggestion that wasn't accepted for a rejected one at the next request.
 
 ### Bug Fixes
 

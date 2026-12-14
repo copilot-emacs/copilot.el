@@ -407,7 +407,7 @@ Here a rename of `area` to `rectangle_area` gets carried through the file. NES o
 
 When a suggestion is pending:
 - **TAB** — accept the suggestion (jumps to it first if far away, applies on second press)
-- **C-g** — dismiss the suggestion (it quits as usual, too)
+- **C-g** — dismiss the suggestion (it quits as usual, too); Copilot won't suggest the same edit again
 
 > [!NOTE]
 >
@@ -650,7 +650,7 @@ A few commonly tweaked variables:
 | `initialize` | Supported | Sends `rootUri`, `workspaceFolders`, and editor info |
 | `shutdown` | Supported | Clean shutdown before exit |
 | `textDocument/inlineCompletion` | Supported | Core completion mechanism |
-| `workspace/executeCommand` | Supported | Executes server-side commands on accept |
+| `workspace/executeCommand` | Supported | Runs a completion's command on accept, and reports whether a next edit suggestion was accepted, rejected or ignored |
 | `signInInitiate` / `signInConfirm` / `checkStatus` / `signOut` | Supported | Authentication flow |
 | `copilot/models` | Supported | Lists available completion and chat models |
 | `copilot/setModelPolicy` | Supported | Enables a policy-locked chat model |

@@ -1134,7 +1134,83 @@ It turns \"world\" into \"planet\" on the first line."
         (copilot-nes-accept)
         (expect (buffer-string) :to-equal "howdy\n")
         (expect 'jsonrpc-notify :not :to-have-been-called)
-        (expect (copilot-nes-test--reports) :to-be nil))))
+        (expect (copilot-nes-test--reports) :to-be nil)))
+
+    (it "tells the server how the suggestion is shown"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (let ((args (spy-calls-args-for 'jsonrpc-notify 0)))
+          (expect (nth 1 args) :to-be 'textDocument/didShowInlineEdit)
+          (expect (plist-get (nth 2 args) :viewKind) :to-equal "inlineDiff"))))
+
+    (it "reports one dismissed with `copilot-nes-dismiss' as rejected"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (copilot-nes-dismiss)
+        (expect (copilot-nes-test--reports)
+                :to-equal '(("github.copilot.didRejectNextEditSuggestionItem"
+                             ["id1"])))))
+
+    (it "reports one C-g dismisses as rejected"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (let ((this-command 'keyboard-quit))
+          (copilot-nes--post-command))
+        (expect (copilot-nes-test--reports)
+                :to-equal '(("github.copilot.didRejectNextEditSuggestionItem"
+                             ["id1"])))))
+
+    (it "reports one point moves away from as ignored"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (let ((copilot-nes-auto-dismiss-distance 0)
+              (this-command 'next-line))
+          (forward-line 1)
+          (copilot-nes--post-command))
+        (expect copilot-nes--edit :to-be nil)
+        (expect (copilot-nes-test--reports)
+                :to-equal '(("github.copilot.didIgnoreNextEditSuggestionItem"
+                             ["id1"])))))
+
+    (it "reports one an edit leaves behind as ignored"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (spy-on 'track-changes-fetch)
+        (spy-on 'copilot-nes--schedule-request)
+        (copilot-nes--on-change 'tracker)
+        (expect (copilot-nes-test--reports)
+                :to-equal '(("github.copilot.didIgnoreNextEditSuggestionItem"
+                             ["id1"])))))
+
+    (it "reports one a newer suggestion replaces as ignored"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (copilot-nes--display (copilot-nes-test--line-edit 1 "first"))
+        (expect (copilot-nes-test--reports)
+                :to-equal '(("github.copilot.didIgnoreNextEditSuggestionItem"
+                             ["id1"])))))
+
+    (it "reports one left when the mode is turned off as ignored, not rejected"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (copilot-nes-mode -1)
+        (expect (copilot-nes-test--reports)
+                :to-equal '(("github.copilot.didIgnoreNextEditSuggestionItem"
+                             ["id1"])))))
+
+    (it "records a report the server can't take in the server log"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        (copilot-nes-dismiss)
+        (spy-on 'copilot--server-log)
+        (spy-on 'copilot--log)
+        ;; An older server, without the command.
+        (funcall (plist-get (nthcdr 3 (spy-calls-args-for
+                                       'jsonrpc--async-request-1 0))
+                            :error-fn)
+                 '(:code -32601 :message "Unknown command"))
+        (expect 'copilot--server-log :to-have-been-called)
+        (expect 'copilot--log :not :to-have-been-called))))
 
   ;;
   ;; Narrowing

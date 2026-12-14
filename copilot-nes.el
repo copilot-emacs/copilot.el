@@ -175,6 +175,27 @@ LSP lines count from the start of the buffer, narrowed or not."
   (setq copilot-nes--move-count 0)
   (setq copilot-nes--last-point nil))
 
+(defun copilot-nes--report (edit outcome)
+  "Tell the server what became of EDIT, a suggestion it made.
+OUTCOME is `accepted'.  The command the server attaches to EDIT is the
+one for inline completions, which looks the suggestion up among those
+and doesn't find it, so the next edit suggestion command is sent
+instead, with the id the attached one carries."
+  (when-let* ((id (car (append (plist-get (plist-get edit :command)
+                                          :arguments)
+                               nil)))
+              ((copilot--connection-alivep)))
+    ;; A request: the server drops `workspace/executeCommand' sent as a
+    ;; notification.
+    (copilot--async-request
+     'workspace/executeCommand
+     (list :command (pcase-exhaustive outcome
+                      ('accepted "github.copilot.didAcceptNextEditSuggestionItem"))
+           :arguments (vector id))
+     :error-fn (lambda (err)
+                 (copilot-nes--log "Reporting a suggestion %s failed: %S"
+                                   outcome err)))))
+
 (defun copilot-nes--shadow-completion-p ()
   "Return non-nil when a pending NES suggestion should hide completions.
 Registered in `copilot-disable-display-predicates' so that regular
@@ -383,12 +404,11 @@ behind.  On second invocation (or when already at the change), apply
 the edit."
   (interactive)
   (when copilot-nes--edit
-    (let* ((region (copilot-nes--range-to-region
-                    (plist-get copilot-nes--edit :range)))
+    (let* ((edit copilot-nes--edit)
+           (region (copilot-nes--range-to-region (plist-get edit :range)))
            (beg (car region))
            (end (cdr region))
-           (text (plist-get copilot-nes--edit :text))
-           (command (plist-get copilot-nes--edit :command))
+           (text (plist-get edit :text))
            ;; The first highlighted hunk, which can sit lines below the
            ;; start of the edit's range.
            (change (let ((starts (delq nil (mapcar #'overlay-start
@@ -419,10 +439,7 @@ the edit."
         (delete-region beg end)
         (goto-char beg)
         (insert (or text ""))
-        ;; Telemetry: execute the command associated with the edit.  It
-        ;; must be a request, the server drops it as a notification.
-        (when command
-          (copilot--async-request 'workspace/executeCommand command)))))))
+        (copilot-nes--report edit 'accepted))))))
 
 ;;
 ;; Dismiss

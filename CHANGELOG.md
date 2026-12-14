@@ -21,6 +21,7 @@
 - Answer a request from the language server that copilot.el doesn't handle with a MethodNotFound error, as the protocol asks, instead of a null result, which the server can take for an answer: a null `copilot/readMcpSamplingConfig` reply failed with "is not iterable" rather than as a request the client can't answer. ([#569](https://github.com/copilot-emacs/copilot.el/pull/569))
 - Make `copilot-network-proxy` take effect, by sending it in the language server's `http` settings instead of as the `networkProxy` the server never read, and send a new value set with `setopt` or Customize to a running server. ([#569](https://github.com/copilot-emacs/copilot.el/pull/569))
 - Let `setopt` and Customize clear `copilot-completion-model`, `copilot-mcp-servers` or a GitHub Enterprise URI in `copilot-lsp-settings` in a running language server, which kept the old value (and the old MCP servers running) until it restarted. ([#572](https://github.com/copilot-emacs/copilot.el/pull/572))
+- Report an accepted next edit suggestion to the language server with `github.copilot.didAcceptNextEditSuggestionItem`, instead of the command the server attaches to it, which is the one for inline completions and dropped the report: the server never learned of the accept, so it didn't widen the edit window for the suggestion after it. ([#574](https://github.com/copilot-emacs/copilot.el/pull/574))
 
 ## 0.10.2 (2026-12-10)
 

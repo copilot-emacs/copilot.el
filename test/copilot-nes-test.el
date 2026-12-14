@@ -41,6 +41,28 @@ for text shown after it."
                      :end (list :line line :character 5))
         :command nil))
 
+(defun copilot-nes-test--show-suggestion ()
+  "Insert two lines and show a suggestion for them, with the id \"id1\".
+It turns \"world\" into \"planet\" on the first line."
+  (insert "hello world\nsecond line\n")
+  (goto-char (point-min))
+  (copilot-nes--display
+   (list :text "planet"
+         :range (list :start (list :line 0 :character 6)
+                      :end (list :line 0 :character 11))
+         :command (list :title "Accept inline edit"
+                        :command "github.copilot.didAcceptCompletionItem"
+                        :arguments ["id1"]))))
+
+(defun copilot-nes-test--reports ()
+  "Return the (COMMAND ARGUMENTS) sent with `workspace/executeCommand'."
+  (delq nil
+        (mapcar (lambda (args)
+                  (when (eq (nth 1 args) 'workspace/executeCommand)
+                    (list (plist-get (nth 2 args) :command)
+                          (plist-get (nth 2 args) :arguments))))
+                (spy-calls-all-args 'jsonrpc--async-request-1))))
+
 (describe "copilot-nes"
   (describe "loading"
     (it "provides the copilot-nes feature"
@@ -1066,49 +1088,53 @@ for text shown after it."
       (expect 'display-warning :not :to-have-been-called)))
 
   ;;
-  ;; Accept telemetry
+  ;; What became of a suggestion
   ;;
 
-  (describe "copilot-nes-accept telemetry"
-    (it "sends workspace/executeCommand as a request when command is present"
-      (with-temp-buffer
-        (insert "hello world\n")
-        (goto-char (point-min))
-        (let* ((cmd (list :command "test-cmd" :arguments ["arg1"]))
-               (edit (list :text "planet"
-                           :range (list :start (list :line 0 :character 6)
-                                        :end (list :line 0 :character 11))
-                           :command cmd))
-               (copilot--connection t))
-          (spy-on 'copilot--connection-alivep :and-return-value t)
-          (spy-on 'jsonrpc-notify)
-          (spy-on 'jsonrpc--async-request-1 :and-return-value '(1))
-          (copilot-nes--display edit)
-          (copilot-nes-accept)
-          ;; The server handles executeCommand only as a request and drops
-          ;; it sent as a notification, leaving the acceptance unrecorded.
-          (expect (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify))
-                  :to-equal '(textDocument/didShowInlineEdit))
-          (let ((args (spy-calls-args-for 'jsonrpc--async-request-1 0)))
-            (expect (nth 1 args) :to-be 'workspace/executeCommand)
-            (expect (nth 2 args) :to-equal cmd)))))
+  (describe "reporting what became of a suggestion"
+    :var ((copilot--connection t))
 
-    (it "does not send workspace/executeCommand when command is absent"
+    (before-each
+      (spy-on 'copilot--connection-alivep :and-return-value t)
+      (spy-on 'jsonrpc-notify)
+      (spy-on 'jsonrpc--async-request-1 :and-return-value '(1)))
+
+    (it "reports an accepted one with the NES command, as a request"
       (with-temp-buffer
-        (insert "hello world\n")
-        (goto-char (point-min))
-        (let ((edit (list :text "planet"
-                          :range (list :start (list :line 0 :character 6)
-                                       :end (list :line 0 :character 11))
-                          :command nil)))
-          (spy-on 'copilot--notify)
-          (copilot-nes--display edit)
-          (spy-on 'jsonrpc-notify)
-          (spy-on 'jsonrpc--async-request-1)
-          (copilot-nes-accept)
-          ;; No command means no executeCommand
-          (expect 'jsonrpc-notify :not :to-have-been-called)
-          (expect 'jsonrpc--async-request-1 :not :to-have-been-called)))))
+        (copilot-nes-test--show-suggestion)
+        (forward-char 6)
+        (copilot-nes-accept)
+        (expect (buffer-substring (point-min) (line-end-position))
+                :to-equal "hello planet")
+        ;; The command the server attaches is the one for inline
+        ;; completions, which doesn't find a next edit suggestion.  And
+        ;; the server drops `workspace/executeCommand' as a notification.
+        (expect (copilot-nes-test--reports)
+                :to-equal '(("github.copilot.didAcceptNextEditSuggestionItem"
+                             ["id1"])))
+        (expect (mapcar #'cadr (spy-calls-all-args 'jsonrpc-notify))
+                :to-equal '(textDocument/didShowInlineEdit))))
+
+    (it "doesn't start a server to report an accepted one"
+      (with-temp-buffer
+        (copilot-nes-test--show-suggestion)
+        ;; The server dies while the suggestion is showing.
+        (spy-on 'copilot--connection-alivep :and-return-value nil)
+        (spy-on 'copilot--ensure-server)
+        (copilot-nes-accept)
+        (expect (buffer-substring (point-min) (line-end-position))
+                :to-equal "hello planet")
+        (expect 'copilot--ensure-server :not :to-have-been-called)
+        (expect (copilot-nes-test--reports) :to-be nil)))
+
+    (it "reports nothing for a suggestion without a command"
+      (with-temp-buffer
+        (insert "hello\n")
+        (copilot-nes--display (copilot-nes-test--line-edit 0 "howdy"))
+        (copilot-nes-accept)
+        (expect (buffer-string) :to-equal "howdy\n")
+        (expect 'jsonrpc-notify :not :to-have-been-called)
+        (expect (copilot-nes-test--reports) :to-be nil))))
 
   ;;
   ;; Narrowing

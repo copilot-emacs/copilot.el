@@ -288,8 +288,9 @@ entirely."
 
 (defcustom copilot-chat-notify-function #'copilot-chat--notify
   "Function used to raise a desktop notification for a finished turn.
-It is called with two string arguments, a short TITLE and a BODY, and
-its return value is ignored.  Replace it to plug in a different
+It is called with two string arguments, a short TITLE and a BODY, after
+the progress notification that ended the turn has returned.  Its return
+value is ignored.  Replace it to plug in a different
 notification backend; the default `copilot-chat--notify' picks a
 platform-appropriate one and degrades to `message'."
   :type 'function
@@ -981,6 +982,15 @@ their contents cannot be interpreted as directives."
       (copilot-chat--notify-osascript title body)
       (progn (message "%s: %s" title body) t)))
 
+(defun copilot-chat--dispatch-notification (notify-function title body)
+  "Call NOTIFY-FUNCTION with TITLE and BODY outside the progress handler.
+Log errors without affecting chat state.  The built-in notification
+backends start asynchronous operations; custom functions should not block."
+  (condition-case err
+      (funcall notify-function title body)
+    (error
+     (copilot--log 'warning "Chat notification failed: %S" err))))
+
 (defun copilot-chat--applescript-quote (string)
   "Return STRING as a quoted AppleScript string literal.
 Backslashes, double quotes, and control characters are escaped so
@@ -1003,19 +1013,19 @@ would be redundant."
   "Notify that a turn in CHAT-BUF finished, if it is worth surfacing.
 The notification fires only when `copilot-chat-notify-after-seconds' is
 set, the turn ran at least that long, and CHAT-BUF is not the buffer the
-user is currently looking at.  A failing backend is logged and swallowed
-so it never disrupts the end of a turn."
+user is currently looking at.  Its backend is deferred until the current
+progress callback returns.  A failing backend is logged and swallowed so
+it never disrupts the end of a turn."
   (when (and (numberp copilot-chat-notify-after-seconds)
              copilot-chat--turn-start-time
              (not (copilot-chat--turn-buffer-focused-p chat-buf)))
     (let ((elapsed (- (float-time) copilot-chat--turn-start-time)))
       (when (>= elapsed copilot-chat-notify-after-seconds)
-        (condition-case err
-            (funcall copilot-chat-notify-function
+        (run-at-time 0 nil
+                     #'copilot-chat--dispatch-notification
+                     copilot-chat-notify-function
                      "Copilot Chat"
-                     (format "Response ready (%ds)" (round elapsed)))
-          (error
-           (copilot--log 'warning "Chat notification failed: %S" err)))))))
+                     (format "Response ready (%ds)" (round elapsed)))))))
 
 (defun copilot-chat--handle-buffer-progress (token chat-buf value)
   "Stream the progress VALUE of turn TOKEN into CHAT-BUF."

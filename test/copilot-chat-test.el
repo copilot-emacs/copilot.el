@@ -758,13 +758,21 @@
 
     (it "notifies when the turn ran long enough and the chat is not focused"
       (let ((buf (get-buffer-create "*copilot-chat-test-notify*"))
-            (copilot-chat-notify-after-seconds 10))
+            (copilot-chat-notify-after-seconds 10)
+            deferred-notification)
         (unwind-protect
             (progn
               (spy-on 'copilot-chat--turn-buffer-focused-p
                       :and-return-value nil)
               (spy-on 'copilot-chat--notify)
+              (spy-on 'run-at-time :and-call-fake
+                     (lambda (_seconds _repeat function &rest args)
+                       (setq deferred-notification (cons function args))))
               (copilot-chat-test--drive-end buf 60)
+              ;; The progress handler must finish before calling any backend.
+              (expect 'copilot-chat--notify :not :to-have-been-called)
+              (apply (car deferred-notification)
+                     (cdr deferred-notification))
               (expect 'copilot-chat--notify :to-have-been-called))
           (kill-buffer buf))))
 
@@ -806,13 +814,17 @@
 
     (it "swallows a failing backend without breaking the turn end"
       (let ((buf (get-buffer-create "*copilot-chat-test-notify-throw*"))
-            (copilot-chat-notify-after-seconds 10))
+            (copilot-chat-notify-after-seconds 10)
+            deferred-notification)
         (unwind-protect
             (progn
               (spy-on 'copilot-chat--turn-buffer-focused-p
                       :and-return-value nil)
               (spy-on 'copilot-chat--notify
                       :and-throw-error 'error)
+              (spy-on 'run-at-time :and-call-fake
+                     (lambda (_seconds _repeat function &rest args)
+                       (setq deferred-notification (cons function args))))
               ;; The end handling must still complete: no error escapes,
               ;; streaming stops and the token is cleaned up.
               (let ((copilot-chat--active-buffers
@@ -826,7 +838,10 @@
                  (list :token "test-token" :value (list :kind "end")))
                 (expect copilot-chat--active-buffers :not :to-be-truthy)
                 (with-current-buffer buf
-                  (expect copilot-chat--streaming-p :not :to-be-truthy))))
+                  (expect copilot-chat--streaming-p :not :to-be-truthy)))
+              ;; Backend errors are caught by the deferred dispatcher too.
+              (apply (car deferred-notification)
+                     (cdr deferred-notification)))
           (kill-buffer buf))))
 
     (it "clears the start time when a turn is cancelled"

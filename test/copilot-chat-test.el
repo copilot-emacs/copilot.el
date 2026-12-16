@@ -758,13 +758,21 @@
 
     (it "notifies when the turn ran long enough and the chat is not focused"
       (let ((buf (get-buffer-create "*copilot-chat-test-notify*"))
-            (copilot-chat-notify-after-seconds 10))
+            (copilot-chat-notify-after-seconds 10)
+            deferred-notification)
         (unwind-protect
             (progn
               (spy-on 'copilot-chat--turn-buffer-focused-p
                       :and-return-value nil)
               (spy-on 'copilot-chat--notify)
+              (spy-on 'run-at-time :and-call-fake
+                     (lambda (_seconds _repeat function &rest args)
+                       (setq deferred-notification (cons function args))))
               (copilot-chat-test--drive-end buf 60)
+              ;; The progress handler must finish before calling any backend.
+              (expect 'copilot-chat--notify :not :to-have-been-called)
+              (apply (car deferred-notification)
+                     (cdr deferred-notification))
               (expect 'copilot-chat--notify :to-have-been-called))
           (kill-buffer buf))))
 
@@ -806,13 +814,17 @@
 
     (it "swallows a failing backend without breaking the turn end"
       (let ((buf (get-buffer-create "*copilot-chat-test-notify-throw*"))
-            (copilot-chat-notify-after-seconds 10))
+            (copilot-chat-notify-after-seconds 10)
+            deferred-notification)
         (unwind-protect
             (progn
               (spy-on 'copilot-chat--turn-buffer-focused-p
                       :and-return-value nil)
               (spy-on 'copilot-chat--notify
                       :and-throw-error 'error)
+              (spy-on 'run-at-time :and-call-fake
+                     (lambda (_seconds _repeat function &rest args)
+                       (setq deferred-notification (cons function args))))
               ;; The end handling must still complete: no error escapes,
               ;; streaming stops and the token is cleaned up.
               (let ((copilot-chat--active-buffers
@@ -826,7 +838,10 @@
                  (list :token "test-token" :value (list :kind "end")))
                 (expect copilot-chat--active-buffers :not :to-be-truthy)
                 (with-current-buffer buf
-                  (expect copilot-chat--streaming-p :not :to-be-truthy))))
+                  (expect copilot-chat--streaming-p :not :to-be-truthy)))
+              ;; Backend errors are caught by the deferred dispatcher too.
+              (apply (car deferred-notification)
+                     (cdr deferred-notification)))
           (kill-buffer buf))))
 
     (it "clears the start time when a turn is cancelled"
@@ -858,6 +873,73 @@
         (spy-on 'message)
         (copilot-chat--notify "T" "B")
         (expect 'message :to-have-been-called-with "%s: %s" "T" "B")))
+
+    (describe "asynchronous notification backends"
+      (it "queues D-Bus and removes the pending call on success"
+        (let ((copilot-chat--pending-dbus-notifications
+               (make-hash-table :test #'equal))
+              (dbus-event-error-functions nil)
+              callback)
+          (spy-on 'copilot-chat--dbus-available-p :and-return-value t)
+          (spy-on 'dbus-call-method-asynchronously :and-call-fake
+                  (lambda (_bus _service _path _interface _method handler &rest _args)
+                    (setq callback handler)
+                    '(:serial :session 42)))
+          (expect (copilot-chat--notify-dbus "T" "B") :to-be-truthy)
+          (expect (gethash '(:serial :session 42)
+                           copilot-chat--pending-dbus-notifications)
+                  :to-equal '("T" "B"))
+          (funcall callback 123)
+          (expect (hash-table-count copilot-chat--pending-dbus-notifications)
+                  :to-equal 0)))
+
+      (it "defers fallback for the matching D-Bus error only"
+        (let ((copilot-chat--pending-dbus-notifications
+               (make-hash-table :test #'equal))
+              scheduled
+              (serial 41))
+          (puthash '(:serial :session 42) '("T" "B")
+                   copilot-chat--pending-dbus-notifications)
+          (spy-on 'dbus-event-bus-name :and-return-value :session)
+          (spy-on 'dbus-event-serial-number :and-call-fake
+                  (lambda (_event) serial))
+          (spy-on 'run-at-time :and-call-fake
+                  (lambda (_seconds _repeat function &rest args)
+                    (setq scheduled (cons function args))))
+          (copilot-chat--handle-dbus-notification-error 'event '(dbus-error))
+          (expect scheduled :to-be nil)
+          (expect (hash-table-count copilot-chat--pending-dbus-notifications)
+                  :to-equal 1)
+          (setq serial 42)
+          (copilot-chat--handle-dbus-notification-error 'event '(dbus-error))
+          (expect scheduled :to-equal
+                  '(copilot-chat--notify-fallback "T" "B"))
+          (expect (hash-table-count copilot-chat--pending-dbus-notifications)
+                  :to-equal 0)))
+
+      (it "falls back when loading or starting D-Bus fails"
+        (spy-on 'copilot-chat--dbus-available-p :and-throw-error 'error)
+        (spy-on 'copilot-chat--notify-osascript :and-return-value nil)
+        (spy-on 'message)
+        (copilot-chat--notify "T" "B")
+        (expect 'message :to-have-been-called-with "%s: %s" "T" "B"))
+
+      (it "reports a failed osascript asynchronously, only once"
+        (let ((process (start-process "copilot-chat-test-notify-process" nil
+                                      shell-file-name shell-command-switch
+                                      "exit 1")))
+          (unwind-protect
+              (progn
+                (set-process-sentinel process #'ignore)
+                (process-put process 'copilot-chat-notification '("T" "B"))
+                (while (process-live-p process)
+                  (accept-process-output process 0.1))
+                (spy-on 'message)
+                (copilot-chat--notify-osascript-sentinel process "finished")
+                (copilot-chat--notify-osascript-sentinel process "finished")
+                (expect 'message :to-have-been-called-with "%s: %s" "T" "B")
+                (expect 'message :to-have-been-called-times 1))
+            (when (process-live-p process) (delete-process process))))))
 
     (describe "copilot-chat--applescript-quote"
       (it "escapes quotes and backslashes"

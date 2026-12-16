@@ -288,8 +288,9 @@ entirely."
 
 (defcustom copilot-chat-notify-function #'copilot-chat--notify
   "Function used to raise a desktop notification for a finished turn.
-It is called with two string arguments, a short TITLE and a BODY, and
-its return value is ignored.  Replace it to plug in a different
+It is called asynchronously with two string arguments, a short TITLE and
+a BODY, after the progress notification that ended the turn has returned.
+Its return value is ignored.  Replace it to plug in a different
 notification backend; the default `copilot-chat--notify' picks a
 platform-appropriate one and degrades to `message'."
   :type 'function
@@ -944,42 +945,114 @@ buffer."
             (funcall sink value))
         (copilot-chat--handle-buffer-progress token sink value)))))
 
+(defvar copilot-chat--pending-dbus-notifications (make-hash-table :test #'equal)
+  "Pending asynchronous D-Bus notification calls, keyed by bus and serial.")
+
+(defun copilot-chat--dbus-available-p ()
+  "Return non-nil when Emacs has usable D-Bus support."
+  (and (require 'dbus nil t)
+       (featurep 'dbusbind)
+       (fboundp 'dbus-call-method-asynchronously)))
+
+(defun copilot-chat--handle-dbus-notification-error (event _error)
+  "Fall back for a failed notification call described by D-Bus EVENT."
+  (let* ((key (list :serial
+                    (dbus-event-bus-name event)
+                    (dbus-event-serial-number event)))
+         (notification (gethash key copilot-chat--pending-dbus-notifications)))
+    (when notification
+      (remhash key copilot-chat--pending-dbus-notifications)
+      ;; Do not start another backend from inside D-Bus event dispatch.
+      (run-at-time 0 nil #'copilot-chat--notify-fallback
+                   (car notification) (cadr notification)))))
+
 (defun copilot-chat--notify-dbus (title body)
-  "Raise a D-Bus desktop notification with TITLE and BODY.
-Return non-nil on success, nil when D-Bus is unavailable or the call
-fails (e.g. a dbus-enabled Emacs with no running session bus), so the
-caller can fall through to another backend."
-  (and (require 'notifications nil t)
-       (fboundp 'notifications-notify)
-       (condition-case nil
-           (progn (notifications-notify :title title :body body) t)
-         (error nil))))
+  "Start a D-Bus desktop notification asynchronously.
+Return non-nil once the call is queued.  Setup failures return nil so
+`copilot-chat--notify' can try another backend; asynchronous D-Bus errors
+are routed through `copilot-chat--handle-dbus-notification-error'."
+  (condition-case nil
+      (when (copilot-chat--dbus-available-p)
+        (add-hook 'dbus-event-error-functions
+                  #'copilot-chat--handle-dbus-notification-error)
+        (let (key)
+          (progn
+            (setq key
+                  (dbus-call-method-asynchronously
+                   :session
+                   "org.freedesktop.Notifications"
+                   "/org/freedesktop/Notifications"
+                   "org.freedesktop.Notifications"
+                   "Notify"
+                   (lambda (&rest _reply)
+                     (when key
+                       (remhash key copilot-chat--pending-dbus-notifications)))
+                   :timeout 5000
+                   :string "Emacs"
+                   :uint32 0
+                   :string ""
+                   :string title
+                   :string body
+                   '(:array)
+                   '(:array :signature "{sv}")
+                   :int32 -1))
+            (when key
+              (puthash key (list title body)
+                       copilot-chat--pending-dbus-notifications))
+            (and key t))))
+    (error nil)))
+
+(defun copilot-chat--notify-osascript-sentinel (process _event)
+  "Report the notification via the minibuffer if PROCESS failed."
+  (when (memq (process-status process) '(exit signal))
+    (when-let* ((notification (process-get process 'copilot-chat-notification)))
+      (process-put process 'copilot-chat-notification nil)
+      (unless (and (eq (process-status process) 'exit)
+                   (zerop (process-exit-status process)))
+        (message "%s: %s" (car notification) (cadr notification))))))
 
 (defun copilot-chat--notify-osascript (title body)
-  "Raise a macOS notification with TITLE and BODY via `osascript'.
-Return non-nil only when osascript is present and exits successfully,
-so the caller can fall through to another backend otherwise."
-  (and (eq system-type 'darwin)
-       (executable-find "osascript")
-       (condition-case nil
-           (eql 0 (call-process
-                   "osascript" nil nil nil
-                   "-e"
-                   (format "display notification %s with title %s"
-                           (copilot-chat--applescript-quote body)
-                           (copilot-chat--applescript-quote title))))
-         (error nil))))
+  "Start a macOS desktop notification asynchronously.
+Return non-nil when `osascript' starts; report a later process failure
+through the minibuffer so it cannot block or reenter the caller."
+  (when (eq system-type 'darwin)
+    (when-let* ((program (executable-find "osascript")))
+      (condition-case nil
+          (let ((process
+                 (start-process
+                  (generate-new-buffer-name "copilot-chat-notify")
+                  nil program "-e"
+                  (format "display notification %s with title %s"
+                          (copilot-chat--applescript-quote body)
+                          (copilot-chat--applescript-quote title)))))
+            (process-put process 'copilot-chat-notification (list title body))
+            (set-process-query-on-exit-flag process nil)
+            (set-process-sentinel process #'copilot-chat--notify-osascript-sentinel)
+            t)
+        (error nil)))))
+
+(defun copilot-chat--notify-fallback (title body)
+  "Try asynchronous `osascript' for TITLE and BODY, then use `message'."
+  (unless (copilot-chat--notify-osascript title body)
+    (message "%s: %s" title body)))
 
 (defun copilot-chat--notify (title body)
-  "Raise a desktop notification with TITLE and BODY.
-Try D-Bus, then `osascript' on macOS, then `message', cascading to the
-next backend whenever one is unavailable or fails at runtime (so a
-dbus-enabled macOS Emacs with no session bus still reaches osascript).
-TITLE and BODY are always passed as data, never as a format string, so
-their contents cannot be interpreted as directives."
-  (or (copilot-chat--notify-dbus title body)
-      (copilot-chat--notify-osascript title body)
-      (progn (message "%s: %s" title body) t)))
+  "Raise a desktop notification with TITLE and BODY asynchronously.
+Try D-Bus, then `osascript' on macOS, then `message'.  D-Bus and
+`osascript' are both asynchronous; fallback continues after immediate
+setup errors or asynchronous D-Bus/process failures."
+  (unless (copilot-chat--notify-dbus title body)
+    (copilot-chat--notify-fallback title body))
+  t)
+
+(defun copilot-chat--dispatch-notification (notify-function title body)
+  "Call NOTIFY-FUNCTION with TITLE and BODY outside the progress handler.
+Log errors without affecting chat state.  The built-in notification
+backends start asynchronous operations; custom functions should not block."
+  (condition-case err
+      (funcall notify-function title body)
+    (error
+     (copilot--log 'warning "Chat notification failed: %S" err))))
 
 (defun copilot-chat--applescript-quote (string)
   "Return STRING as a quoted AppleScript string literal.
@@ -1003,19 +1076,19 @@ would be redundant."
   "Notify that a turn in CHAT-BUF finished, if it is worth surfacing.
 The notification fires only when `copilot-chat-notify-after-seconds' is
 set, the turn ran at least that long, and CHAT-BUF is not the buffer the
-user is currently looking at.  A failing backend is logged and swallowed
-so it never disrupts the end of a turn."
+user is currently looking at.  Its backend is deferred until the current
+progress callback returns.  A failing backend is logged and swallowed so
+it never disrupts the end of a turn."
   (when (and (numberp copilot-chat-notify-after-seconds)
              copilot-chat--turn-start-time
              (not (copilot-chat--turn-buffer-focused-p chat-buf)))
     (let ((elapsed (- (float-time) copilot-chat--turn-start-time)))
       (when (>= elapsed copilot-chat-notify-after-seconds)
-        (condition-case err
-            (funcall copilot-chat-notify-function
+        (run-at-time 0 nil
+                     #'copilot-chat--dispatch-notification
+                     copilot-chat-notify-function
                      "Copilot Chat"
-                     (format "Response ready (%ds)" (round elapsed)))
-          (error
-           (copilot--log 'warning "Chat notification failed: %S" err)))))))
+                     (format "Response ready (%ds)" (round elapsed)))))))
 
 (defun copilot-chat--handle-buffer-progress (token chat-buf value)
   "Stream the progress VALUE of turn TOKEN into CHAT-BUF."

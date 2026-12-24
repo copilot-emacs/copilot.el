@@ -2593,18 +2593,18 @@
             copilot-chat--model-resolved nil)
       (spy-on 'copilot--connection-alivep :and-return-value t))
 
-    (it "prefers the server-designated chat default"
+    (it "prefers the auto model to the server-designated chat default"
       (spy-on 'copilot-chat--chat-models :and-return-value
               (list (list :id "gpt-4o" :isChatDefault :json-false)
                     (list :id "claude" :isChatDefault t)
-                    (list :id "auto")))
-      (expect (copilot-chat--default-model) :to-equal "claude"))
-
-    (it "falls back to the auto model when no chat default is marked"
-      (spy-on 'copilot-chat--chat-models :and-return-value
-              (list (list :id "gpt-4o" :isChatDefault :json-false)
                     (list :id "auto" :isChatDefault :json-false)))
       (expect (copilot-chat--default-model) :to-equal "auto"))
+
+    (it "falls back to the server-designated chat default without an auto model"
+      (spy-on 'copilot-chat--chat-models :and-return-value
+              (list (list :id "gpt-4o" :isChatDefault :json-false)
+                    (list :id "claude" :isChatDefault t)))
+      (expect (copilot-chat--default-model) :to-equal "claude"))
 
     (it "falls back to the first chat model otherwise"
       (spy-on 'copilot-chat--chat-models :and-return-value

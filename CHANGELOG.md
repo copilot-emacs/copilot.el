@@ -15,6 +15,7 @@
 - Tell the language server what became of each next edit suggestion, and that it's shown as an inline diff. ([#574](https://github.com/copilot-emacs/copilot.el/pull/574))
   - One dismissed with C-g or `copilot-nes-dismiss` is rejected, and the server doesn't suggest that edit again.
   - One dropped by an edit, by moving away from it or by a newer suggestion is ignored, and can be suggested again: the server took every suggestion that wasn't accepted for a rejected one at the next request.
+- Resolve the chat model to the language server's `auto` model, which GitHub bills at a discount, when `copilot-chat-model` is nil, instead of the model the server designates as the chat default; that one is still used when an organization policy turns `auto` off. ([#578](https://github.com/copilot-emacs/copilot.el/pull/578))
 
 ### Bug Fixes
 

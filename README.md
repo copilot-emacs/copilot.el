@@ -847,9 +847,10 @@ GitHub only offers a single completion model (`gpt-41-copilot`).
 To select a chat model, run `M-x copilot-chat-select-model`. Many more models
 are available for chat (Claude, Gemini, GPT-4o, etc.). The selection is saved
 in `copilot-chat-model`. When that is left at `nil`, copilot.el resolves a
-default from the server (its designated chat default, or an `auto` model)
-rather than leaving the model unset, which some servers answer with an empty
-reply.
+default from the server rather than leaving the model unset, which some
+servers answer with an empty reply. That's the `auto` model, which picks a
+model for each request and is billed at a discount, or the server's designated
+chat default when an organization policy turns `auto` off.
 
 The completion list flags premium models (billed against your premium-request
 quota) and policy-locked ones (models whose provider terms you have not yet

@@ -54,9 +54,10 @@
 
 (defcustom copilot-chat-model nil
   "The model to use for Copilot Chat.
-When nil, a default chat model is resolved from the server (preferring
-its designated chat default, then an `auto' model).  Use
-`copilot-chat-select-model' to choose one interactively."
+When nil, a default chat model is resolved from the server: its `auto'
+model, which picks a model for each request and is billed at a discount,
+or the model it designates as the chat default when `auto' isn't on
+offer.  Use `copilot-chat-select-model' to choose one interactively."
   :type '(choice (const :tag "Default" nil)
                  (string :tag "Model ID"))
   :group 'copilot-chat
@@ -523,18 +524,19 @@ the server's router model, so it is a better bet than sending nothing.")
 
 (defun copilot-chat--resolve-default-model ()
   "Query the server for a default chat model id, or nil.
-Prefer the model the server marks as the chat default, then an `auto'
-model, then the first available chat model.  Signal an error when the
+Prefer the `auto' model, then the model the server marks as the chat
+default, then the first available chat model.  Signal an error when the
 model list can't be fetched."
   (let ((models (copilot-chat--chat-models)))
+    ;; "auto" is the server's router model, billed at a discount.  The
+    ;; server lists it unless an organization policy turns it off, and
+    ;; it has no dedicated flag, so match it by its stable id.
     (or (plist-get (seq-find (lambda (m)
-                               (eq (plist-get m :isChatDefault) t))
+                               (equal (plist-get m :id) "auto"))
                              models)
                    :id)
-        ;; "auto" is the server's catch-all router model; it has no
-        ;; dedicated flag, so match it by its stable id.
         (plist-get (seq-find (lambda (m)
-                               (equal (plist-get m :id) "auto"))
+                               (eq (plist-get m :isChatDefault) t))
                              models)
                    :id)
         (plist-get (car models) :id))))

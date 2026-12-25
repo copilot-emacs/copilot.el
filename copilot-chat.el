@@ -917,10 +917,12 @@ message string reported by the server (or nil)."
          (let* ((result (plist-get value :result))
                 ;; The server normally sends an object here, but guard
                 ;; against any other shape.
-                (result (and (listp result) result)))
+                (result (and (listp result) result))
+                (error-info (plist-get value :error))
+                (error-info (and (listp error-info) error-info)))
            (funcall callback
                     (apply #'concat (nreverse chunks))
-                    (copilot-chat--error-text (plist-get result :error)))))))))
+                    (copilot-chat--error-text (plist-get error-info :error)))))))))
 
 (defun copilot-chat--handle-progress (msg)
   "Handle `$/progress' notification MSG for chat streaming.
@@ -1064,8 +1066,10 @@ so it never disrupts the end of a turn."
                    ;; The server normally sends an object here, but
                    ;; guard against any other shape.
                    (result (and (listp result) result))
+                   (error-info (plist-get value :error))
+                   (error-info (and (listp error-info) error-info))
                    (error-msg (copilot-chat--error-text
-                               (plist-get result :error))))
+                               (plist-get error-info :message))))
               ;; Reset the follow-up every turn so a stale one from a
               ;; previous turn is never re-inserted.
               (setq copilot-chat--follow-up (plist-get result :followUp))

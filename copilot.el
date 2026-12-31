@@ -923,17 +923,26 @@ hanging.  See `copilot--shutdown-server'."
                   :name "copilot"
                   :request-dispatcher #'copilot--handle-request
                   :notification-dispatcher #'copilot--handle-notification
-                  ;; Resolve the command outside the PATH change, so the
-                  ;; server spawned is the one `copilot--start-server'
-                  ;; checked for.
+                  ;; jsonrpc calls this right after making the
+                  ;; "*copilot stderr*" buffer it reads the server's
+                  ;; stderr from, which since jsonrpc 1.0.31 is a new
+                  ;; buffer for each connection.  Resolve the command
+                  ;; outside the PATH change, so the server spawned is
+                  ;; the one `copilot--start-server' checked for.
                   :process (let ((command (copilot--command)))
-                             (copilot--with-server-environment
-                               (make-process :name "copilot server"
-                                             :command command
-                                             :coding 'utf-8-emacs-unix
-                                             :connection-type 'pipe
-                                             :stderr (get-buffer-create "*copilot stderr*")
-                                             :noquery t))))))
+                             (lambda ()
+                               (copilot--with-server-environment
+                                 (make-process :name "copilot server"
+                                               :command command
+                                               :coding 'utf-8-emacs-unix
+                                               :connection-type 'pipe
+                                               :stderr (get-buffer-create "*copilot stderr*")
+                                               :noquery t)))))))
+    ;; One left by a connection that failed to start would push the
+    ;; buffer jsonrpc makes to "*copilot stderr*<2>".
+    (when-let* ((stale (get-buffer "*copilot stderr*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer stale)))
     (condition-case nil
         (funcall make-fn :events-buffer-config `(:size ,copilot-log-max))
       (invalid-slot-name
@@ -1142,7 +1151,8 @@ automatically, browse to %s." user-code verification-uri))
         (copilot--request 'signInConfirm (list :userCode user-code) :timeout 30)
       (jsonrpc-error
        (let ((msg (alist-get 'jsonrpc-error-message (cddr err))))
-         (if (equal msg "Timed out")
+         ;; jsonrpc 1.0.31 says "Timed out after N seconds".
+         (if (and (stringp msg) (string-prefix-p "Timed out" msg))
              ;; A client-side timeout here means the server could not reach
              ;; GitHub, most often a proxy or TLS-inspecting firewall.
              (user-error "Copilot: Timed out waiting for the language server \
@@ -1338,7 +1348,12 @@ guesses them from the mode's name.  Return nil when that gives none."
   "Return the project.el or Projectile root containing DIRECTORY, or nil."
   (or (and (fboundp 'project-current)
            (when-let* ((proj (project-current nil directory)))
-             (project-root proj)))
+             (if (fboundp 'project-root)
+                 (project-root proj)
+               ;; Emacs 27's project.el predates `project-root'.  Newer
+               ;; ones mark `project-roots' obsolete, but they never get here.
+               (car (with-suppressed-warnings ((obsolete project-roots))
+                      (project-roots proj))))))
       (and (fboundp 'projectile-project-root)
            (projectile-project-root directory))))
 

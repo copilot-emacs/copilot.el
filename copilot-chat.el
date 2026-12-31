@@ -914,13 +914,9 @@ message string reported by the server (or nil)."
          (when-let* ((reply (copilot-chat--extract-reply value)))
            (push reply chunks)))
         ("end"
-         (let* ((result (plist-get value :result))
-                ;; The server normally sends an object here, but guard
-                ;; against any other shape.
-                (result (and (listp result) result)))
-           (funcall callback
-                    (apply #'concat (nreverse chunks))
-                    (copilot-chat--error-text (plist-get result :error)))))))))
+         (funcall callback
+                  (apply #'concat (nreverse chunks))
+                  (copilot-chat--error-text (plist-get value :error))))))))
 
 (defun copilot-chat--handle-progress (msg)
   "Handle `$/progress' notification MSG for chat streaming.
@@ -1065,7 +1061,7 @@ so it never disrupts the end of a turn."
                    ;; guard against any other shape.
                    (result (and (listp result) result))
                    (error-msg (copilot-chat--error-text
-                               (plist-get result :error))))
+                               (plist-get value :error))))
               ;; Reset the follow-up every turn so a stale one from a
               ;; previous turn is never re-inserted.
               (setq copilot-chat--follow-up (plist-get result :followUp))
@@ -2516,7 +2512,7 @@ commands can report it.  Return non-nil when anything was cancelled."
           (setq copilot-chat--active-buffers
                 (assoc-delete-all token copilot-chat--active-buffers))
           (when (functionp sink)
-            (funcall sink '(:kind "end" :result (:error "Cancelled")))))))
+            (funcall sink '(:kind "end" :error (:message "Cancelled")))))))
     t))
 
 (defun copilot-chat--one-shot (message callback)

@@ -463,7 +463,7 @@
                 (copilot-chat--handle-progress
                  (list :token "test-token"
                        :value (list :kind "end"
-                                    :result (list :error "model overloaded"))))
+                                    :error (list :message "model overloaded"))))
                 (with-current-buffer buf
                   (expect (buffer-string) :to-match "Error: model overloaded"))))
           (kill-buffer buf))))
@@ -497,8 +497,8 @@
                 (copilot-chat--handle-progress
                  (list :token "test-token"
                        :value (list :kind "end"
-                                    :result (list :error (list :code 500
-                                                               :message "overloaded")))))
+                                    :error (list :code 500
+                                                 :message "overloaded"))))
                 (with-current-buffer buf
                   (expect (buffer-string) :to-match "Error: overloaded")
                   ;; Not the raw plist.
@@ -2180,7 +2180,7 @@
                   (copilot-chat--handle-progress
                    (list :token "tok"
                          :value (list :kind "end"
-                                      :result (list :error "boom")))))
+                                      :error (list :message "boom")))))
                 (with-current-buffer buf
                   (expect copilot-chat--turns :to-be nil)
                   (expect copilot-chat--current-request :to-be nil)

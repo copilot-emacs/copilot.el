@@ -923,17 +923,26 @@ hanging.  See `copilot--shutdown-server'."
                   :name "copilot"
                   :request-dispatcher #'copilot--handle-request
                   :notification-dispatcher #'copilot--handle-notification
-                  ;; Resolve the command outside the PATH change, so the
-                  ;; server spawned is the one `copilot--start-server'
-                  ;; checked for.
+                  ;; jsonrpc calls this right after making the
+                  ;; "*copilot stderr*" buffer it reads the server's
+                  ;; stderr from, which since jsonrpc 1.0.31 is a new
+                  ;; buffer for each connection.  Resolve the command
+                  ;; outside the PATH change, so the server spawned is
+                  ;; the one `copilot--start-server' checked for.
                   :process (let ((command (copilot--command)))
-                             (copilot--with-server-environment
-                               (make-process :name "copilot server"
-                                             :command command
-                                             :coding 'utf-8-emacs-unix
-                                             :connection-type 'pipe
-                                             :stderr (get-buffer-create "*copilot stderr*")
-                                             :noquery t))))))
+                             (lambda ()
+                               (copilot--with-server-environment
+                                 (make-process :name "copilot server"
+                                               :command command
+                                               :coding 'utf-8-emacs-unix
+                                               :connection-type 'pipe
+                                               :stderr (get-buffer-create "*copilot stderr*")
+                                               :noquery t)))))))
+    ;; One left by a connection that failed to start would push the
+    ;; buffer jsonrpc makes to "*copilot stderr*<2>".
+    (when-let* ((stale (get-buffer "*copilot stderr*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer stale)))
     (condition-case nil
         (funcall make-fn :events-buffer-config `(:size ,copilot-log-max))
       (invalid-slot-name

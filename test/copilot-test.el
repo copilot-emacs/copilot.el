@@ -18,6 +18,12 @@
 (require 'tramp-sh)
 (require 'tramp-cache)
 
+(defun copilot-test--spawn-process (_class &rest initargs)
+  "Stand in for `make-instance' making a jsonrpc connection.
+Spawn the server process from INITARGS, as jsonrpc does, and return nil."
+  (funcall (plist-get initargs :process))
+  nil)
+
 (defun copilot-test--apply-change (text change)
   "Return TEXT with the LSP content CHANGE applied, as a server would.
 Positions out of range are clamped, as they are in the server."
@@ -84,8 +90,6 @@ Positions out of range are clamped, as they are in the server."
       ;; Verify make-instance is called with the right fallback logic.
       (let ((call-args nil))
         (spy-on 'copilot-server-executable :and-return-value "/bin/true")
-        (spy-on 'make-process :and-return-value
-                (start-process "dummy" nil "true"))
         (spy-on 'make-instance :and-call-fake
                 (lambda (&rest args)
                   (setq call-args args)
@@ -96,7 +100,29 @@ Positions out of range are clamped, as they are in the server."
         (condition-case nil
             (copilot--make-connection)
           (invalid-slot-name nil))
-        (expect (spy-calls-count 'make-instance) :to-be-greater-than 1))))
+        (expect (spy-calls-count 'make-instance) :to-be-greater-than 1)))
+
+    (it "spawns the server writing to the stderr buffer jsonrpc reads"
+      (spy-on 'copilot--command :and-return-value
+              (list (expand-file-name invocation-name invocation-directory)
+                    "-Q" "--batch" "--eval"
+                    "(progn (message \"copilot-test-stderr\") (sleep-for 10))"))
+      ;; As left behind by a connection that failed to start.
+      (get-buffer-create "*copilot stderr*")
+      (let* ((conn (copilot--make-connection))
+             (written (lambda ()
+                        (with-current-buffer (jsonrpc-stderr-buffer conn)
+                          (string-match-p "copilot-test-stderr"
+                                          (buffer-string))))))
+        (unwind-protect
+            (progn
+              (with-timeout (5)
+                (while (not (funcall written))
+                  (accept-process-output nil 0.05)))
+              (expect (funcall written) :to-be-truthy))
+          ;; Spare `jsonrpc-shutdown' waiting for a process that won't exit.
+          (delete-process (jsonrpc--process conn))
+          (jsonrpc-shutdown conn t)))))
 
   (describe "copilot-server-executable"
     :var (lookup-dirs)
@@ -157,12 +183,9 @@ Positions out of range are clamped, as they are in the server."
     (it "puts the configured Node first on PATH for the server"
       (let ((copilot-node-executable "/opt/node22/bin/node"))
         (spy-on 'copilot--command :and-return-value '("true"))
-        (let ((dummy (start-process "dummy" nil "true")))
-          (spy-on 'make-process :and-call-fake
-                  (lambda (&rest _)
-                    (setq path-at-spawn (getenv "PATH"))
-                    dummy)))
-        (spy-on 'make-instance)
+        (spy-on 'make-process :and-call-fake
+                (lambda (&rest _) (setq path-at-spawn (getenv "PATH"))))
+        (spy-on 'make-instance :and-call-fake #'copilot-test--spawn-process)
         (copilot--make-connection)
         (expect path-at-spawn :to-match (concat "\\`" (regexp-quote node-dir)))))
 
@@ -193,12 +216,9 @@ Positions out of range are clamped, as they are in the server."
       (let ((copilot-node-executable nil)
             (path (getenv "PATH")))
         (spy-on 'copilot--command :and-return-value '("true"))
-        (let ((dummy (start-process "dummy" nil "true")))
-          (spy-on 'make-process :and-call-fake
-                  (lambda (&rest _)
-                    (setq path-at-spawn (getenv "PATH"))
-                    dummy)))
-        (spy-on 'make-instance)
+        (spy-on 'make-process :and-call-fake
+                (lambda (&rest _) (setq path-at-spawn (getenv "PATH"))))
+        (spy-on 'make-instance :and-call-fake #'copilot-test--spawn-process)
         (copilot--make-connection)
         (expect path-at-spawn :to-equal path))))
 
@@ -207,12 +227,9 @@ Positions out of range are clamped, as they are in the server."
     (before-each
       (setq env-at-spawn nil)
       (spy-on 'copilot--command :and-return-value '("true"))
-      (let ((dummy (start-process "dummy" nil "true")))
-        (spy-on 'make-process :and-call-fake
-                (lambda (&rest _)
-                  (setq env-at-spawn process-environment)
-                  dummy)))
-      (spy-on 'make-instance))
+      (spy-on 'make-process :and-call-fake
+              (lambda (&rest _) (setq env-at-spawn process-environment)))
+      (spy-on 'make-instance :and-call-fake #'copilot-test--spawn-process))
 
     (it "starts the server with its variables, ahead of the inherited ones"
       (let ((process-environment (cons "XDG_CONFIG_HOME=/home/me/.config"

@@ -137,7 +137,17 @@ Positions out of range are clamped, as they are in the server."
                 (expect (jsonrpc-events-buffer second) :to-be events)
                 (expect (buffer-name events) :to-equal "*copilot events*"))
             (copilot-test--stop-connection second t)))))
-)
+
+    (it "drops the stderr buffer of the server before"
+      (spy-on 'copilot--command :and-return-value
+              (copilot-test--fake-server "copilot-test-stderr"))
+      (let* ((first (copilot--make-connection))
+             (stderr (jsonrpc-stderr-buffer first)))
+        (copilot-test--stop-connection first)
+        (let ((second (copilot--make-connection)))
+          (unwind-protect
+              (expect (buffer-live-p stderr) :not :to-be-truthy)
+            (copilot-test--stop-connection second t))))))
 
   (describe "copilot-server-executable"
     :var (lookup-dirs)

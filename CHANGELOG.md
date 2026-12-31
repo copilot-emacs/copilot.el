@@ -5,6 +5,7 @@
 ### New Features
 
 - Show the language server's chat rate limit warnings, sent once a session's or week's use passes 50%, 75%, 90% and 95%, in the echo area. ([#573](https://github.com/copilot-emacs/copilot.el/pull/573))
+- Let agent mode edit existing files, by registering the `insert_edit_into_file` tool that the language server's `insert_edit_into_file`, `replace_string_in_file` and `apply_patch` tools write through. A buffer visiting the file is updated in place and saved, unless it has unsaved changes. ([#585](https://github.com/copilot-emacs/copilot.el/pull/585))
 
 ### Changes
 

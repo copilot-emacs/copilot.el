@@ -2995,7 +2995,17 @@
     (it "returns a vector of tool definitions"
       (let ((tools (copilot-chat--tool-definitions)))
         (expect (vectorp tools) :to-be-truthy)
-        (expect (length tools) :to-equal 4)))
+        (expect (length tools) :to-equal 5)))
+
+    ;; Issue #580: without it the server offers the model no tool for
+    ;; editing an existing file.
+    (it "includes the insert_edit_into_file tool the server's edit tools call"
+      (let ((tool (cl-find "insert_edit_into_file"
+                           (append (copilot-chat--tool-definitions) nil)
+                           :key (lambda (tl) (plist-get tl :name))
+                           :test #'equal)))
+        (expect (plist-get (plist-get tool :inputSchema) :required)
+                :to-equal ["filePath" "code"])))
 
     (it "includes run_in_terminal tool"
       (let* ((tools (append (copilot-chat--tool-definitions) nil))
@@ -3365,6 +3375,14 @@
        (list :name "create_file"
              :input (list :filePath "/tmp/test" :content "content")))
       (expect 'copilot-chat--execute-create-file :to-have-been-called))
+
+    (it "dispatches insert_edit_into_file"
+      (spy-on 'copilot-chat--execute-insert-edit
+              :and-return-value (copilot-chat--tool-result "success" "ok"))
+      (copilot-chat--handle-tool-invocation
+       (list :name "insert_edit_into_file"
+             :input (list :filePath "/tmp/test" :code "content")))
+      (expect 'copilot-chat--execute-insert-edit :to-have-been-called))
 
     (it "dispatches get_errors"
       (spy-on 'copilot-chat--execute-get-errors
@@ -3924,6 +3942,144 @@
                       :to-match "absolute")
               (expect (file-exists-p (expand-file-name "src" dir)) :to-be nil))
           (delete-directory dir t)))))
+
+  (describe "copilot-chat--execute-insert-edit"
+    (before-each (spy-on 'copilot-chat--insert-tool-status))
+
+    (cl-flet* ((edit (file code)
+                 (copilot-chat--execute-insert-edit
+                  (list :filePath file :code code)))
+               (message-of (result)
+                 (plist-get (aref (plist-get result :content) 0) :value))
+               (file-bytes (file)
+                 (with-temp-buffer
+                   (set-buffer-multibyte nil)
+                   (insert-file-contents-literally file)
+                   (buffer-string)))
+               (visiting (content fn)
+                 ;; Call FN with the file name, in a buffer visiting a
+                 ;; new file holding CONTENT.
+                 (let* ((file (make-temp-file "copilot-test-" nil nil content))
+                        (buf (find-file-noselect file)))
+                   (unwind-protect
+                       (with-current-buffer buf (funcall fn file))
+                     (with-current-buffer buf (set-buffer-modified-p nil))
+                     (kill-buffer buf)
+                     (when (file-exists-p file) (delete-file file))))))
+      (it "writes the new content to a file no buffer visits"
+        (let ((file (make-temp-file "copilot-test-" nil nil "old\n")))
+          (unwind-protect
+              (let ((result (edit file "new\n")))
+                (expect (plist-get result :status) :to-equal "success")
+                ;; The server gives the model this as the file's content.
+                (expect (message-of result) :to-equal "new\n")
+                (expect (file-bytes file) :to-equal "new\n"))
+            (delete-file file))))
+
+      (it "creates a missing file and its directory"
+        (let* ((dir (make-temp-file "copilot-test-" t))
+               (file (expand-file-name "src/new.el" dir)))
+          (unwind-protect
+              (progn
+                (expect (plist-get (edit file "x\n") :status)
+                        :to-equal "success")
+                (expect (file-bytes file) :to-equal "x\n"))
+            (delete-directory dir t))))
+
+      (it "keeps the DOS line endings of a file the server read from disk"
+        (let ((file (make-temp-file "copilot-test-" nil nil "a\r\nb\r\n")))
+          (unwind-protect
+              (progn
+                (edit file "a\r\nc\r\n")
+                (expect (file-bytes file) :to-equal "a\r\nc\r\n"))
+            (delete-file file))))
+
+      (it "updates and saves a buffer visiting the file, keeping point"
+        (visiting "one\ntwo\n"
+                  (lambda (file)
+                    (goto-char (point-min))
+                    (forward-line 1)
+                    (let ((pos (point))
+                          (result (edit file "one\ntwo\nthree\n")))
+                      (expect (plist-get result :status) :to-equal "success")
+                      (expect (message-of result) :to-equal "one\ntwo\nthree\n")
+                      (expect (buffer-string) :to-equal "one\ntwo\nthree\n")
+                      (expect (point) :to-equal pos)
+                      (expect (buffer-modified-p) :to-be nil)
+                      (expect (file-bytes file) :to-equal "one\ntwo\nthree\n")))))
+
+      (it "sends the server the buffer's change before it replies"
+        (spy-on 'copilot--track-changes-signal)
+        (visiting "one\n"
+                  (lambda (file)
+                    (setq-local copilot--track-changes-id 'tracker)
+                    (edit file "two\n")
+                    (expect 'copilot--track-changes-signal
+                            :to-have-been-called-with 'tracker))))
+
+      (it "catches up a buffer the server hasn't opened with its changed file"
+        ;; The server read the file, so the edit already has the change.
+        (visiting "one\n"
+                  (lambda (file)
+                    (with-temp-file file (insert "two\n"))
+                    (set-file-times file (time-add nil 10))
+                    (expect (plist-get (edit file "two\nthree\n") :status)
+                            :to-equal "success")
+                    (expect (buffer-string) :to-equal "two\nthree\n")
+                    (expect (file-bytes file) :to-equal "two\nthree\n"))))
+
+      (it "reloads a changed file whose stale buffer the server edited"
+        (spy-on 'copilot--doc-opened-p :and-return-value t)
+        (visiting "one\n"
+                  (lambda (file)
+                    (with-temp-file file (insert "two\n"))
+                    (set-file-times file (time-add nil 10))
+                    (let ((result (edit file "one\nthree\n")))
+                      (expect (plist-get result :status) :to-equal "error")
+                      (expect (message-of result) :to-match "changed on disk")
+                      (expect (buffer-string) :to-equal "two\n")
+                      (expect (file-bytes file) :to-equal "two\n")))))
+
+      (it "writes back a file deleted behind its buffer"
+        (visiting "one\n"
+                  (lambda (file)
+                    (delete-file file)
+                    (expect (plist-get (edit file "two\n") :status)
+                            :to-equal "success")
+                    (expect (file-bytes file) :to-equal "two\n"))))
+
+      (it "says the edit is in the buffer when saving it fails"
+        (visiting "one\n"
+                  (lambda (file)
+                    (spy-on 'save-buffer
+                            :and-call-fake (lambda (&rest _) (error "Disk full")))
+                    (let ((result (edit file "two\n")))
+                      (expect (plist-get result :status) :to-equal "error")
+                      (expect (message-of result)
+                              :to-match "edit is in the buffer.*Disk full")
+                      (expect (buffer-string) :to-equal "two\n")
+                      (expect (file-bytes file) :to-equal "one\n")))))
+
+      (it "leaves a buffer with unsaved changes alone"
+        (visiting "saved\n"
+                  (lambda (file)
+                    (goto-char (point-max))
+                    (insert "unsaved\n")
+                    (let ((result (edit file "model\n")))
+                      (expect (plist-get result :status) :to-equal "error")
+                      (expect (message-of result) :to-match "unsaved changes")
+                      (expect (buffer-string) :to-equal "saved\nunsaved\n")
+                      (expect (file-bytes file) :to-equal "saved\n")))))
+
+      (it "refuses a relative path"
+        (let* ((dir (make-temp-file "copilot-test-" t))
+               (default-directory (file-name-as-directory dir)))
+          (unwind-protect
+              (let ((result (edit "src/new.el" "x")))
+                (expect (plist-get result :status) :to-equal "error")
+                (expect (message-of result) :to-match "absolute")
+                (expect (file-exists-p (expand-file-name "src" dir)) :to-be nil))
+            (delete-directory dir t))))))
 
   (describe "copilot-chat--execute-get-errors"
     (it "reports files not open in editor"

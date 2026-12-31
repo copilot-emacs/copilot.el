@@ -30,6 +30,7 @@
 - Forward the language server's stderr to `*copilot events*` with jsonrpc 1.0.31, which makes a new stderr buffer for each connection: the server was spawned before jsonrpc made it, so it wrote to a buffer jsonrpc never read. ([#581](https://github.com/copilot-emacs/copilot.el/pull/581))
 - Give the proxy and TLS hint again when `copilot-login` times out with jsonrpc 1.0.31, whose timeout error reads "Timed out after 30 seconds" rather than "Timed out", instead of reporting an authentication failure. ([#581](https://github.com/copilot-emacs/copilot.el/pull/581))
 - Fix starting the language server on Emacs 27.2 from a buffer visiting a file in a project, which failed with `(void-function project-root)` before the server was initialized, as Emacs 27's project.el only has `project-roots`. ([#581](https://github.com/copilot-emacs/copilot.el/pull/581))
+- Keep logging to `*copilot events*` after the language server restarts with jsonrpc 1.0.31, which gave each new server a buffer of its own, `*copilot events*<2>` and so on, and left the old one standing there. ([#582](https://github.com/copilot-emacs/copilot.el/pull/582))
 
 ## 0.10.2 (2026-12-10)
 

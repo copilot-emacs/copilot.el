@@ -18,6 +18,18 @@
 (require 'tramp-sh)
 (require 'tramp-cache)
 
+(defun copilot-test--fake-server (stderr-text)
+  "Return a command line for a server that writes STDERR-TEXT and waits."
+  (list (expand-file-name invocation-name invocation-directory)
+        "-Q" "--batch" "--eval"
+        (format "(progn (message %S) (sleep-for 10))" stderr-text)))
+
+(defun copilot-test--stop-connection (conn &optional cleanup)
+  "Kill CONN's process, so `jsonrpc-shutdown' won't wait, and shut CONN down.
+With CLEANUP, also kill its buffers."
+  (delete-process (jsonrpc--process conn))
+  (jsonrpc-shutdown conn cleanup))
+
 (defun copilot-test--spawn-process (_class &rest initargs)
   "Stand in for `make-instance' making a jsonrpc connection.
 Spawn the server process from INITARGS, as jsonrpc does, and return nil."
@@ -83,30 +95,21 @@ Positions out of range are clamped, as they are in the server."
       (expect (featurep 'company) :not :to-be-truthy)))
 
   (describe "copilot--make-connection"
-    (it "handles both :events-buffer-config and :events-buffer-scrollback-size"
-      ;; copilot--make-connection uses condition-case to try the new
-      ;; :events-buffer-config keyword first, falling back to
-      ;; :events-buffer-scrollback-size for older jsonrpc versions.
-      ;; Verify make-instance is called with the right fallback logic.
-      (let ((call-args nil))
-        (spy-on 'copilot-server-executable :and-return-value "/bin/true")
-        (spy-on 'make-instance :and-call-fake
-                (lambda (&rest args)
-                  (setq call-args args)
-                  (signal 'invalid-slot-name '(test))))
-        ;; The first call signals invalid-slot-name, triggering fallback.
-        ;; The second call also signals (from our spy), but we just want
-        ;; to verify both keyword variants are attempted.
-        (condition-case nil
-            (copilot--make-connection)
-          (invalid-slot-name nil))
-        (expect (spy-calls-count 'make-instance) :to-be-greater-than 1)))
+    (it "falls back to the events buffer initargs older jsonrpc has"
+      ;; Every attempt fails here, as each would on a jsonrpc too old
+      ;; for its initargs.
+      (spy-on 'copilot-server-executable :and-return-value "/bin/true")
+      (spy-on 'make-instance :and-call-fake
+              (lambda (&rest _) (signal 'invalid-slot-name '(test))))
+      (expect (copilot--make-connection) :to-throw 'invalid-slot-name)
+      (expect (mapcar (lambda (args) (nth 2 (memq :process args)))
+                      (spy-calls-all-args 'make-instance))
+              :to-equal '(:events-buffer :events-buffer-config
+                          :events-buffer-scrollback-size)))
 
     (it "spawns the server writing to the stderr buffer jsonrpc reads"
       (spy-on 'copilot--command :and-return-value
-              (list (expand-file-name invocation-name invocation-directory)
-                    "-Q" "--batch" "--eval"
-                    "(progn (message \"copilot-test-stderr\") (sleep-for 10))"))
+              (copilot-test--fake-server "copilot-test-stderr"))
       ;; As left behind by a connection that failed to start.
       (get-buffer-create "*copilot stderr*")
       (let* ((conn (copilot--make-connection))
@@ -120,9 +123,21 @@ Positions out of range are clamped, as they are in the server."
                 (while (not (funcall written))
                   (accept-process-output nil 0.05)))
               (expect (funcall written) :to-be-truthy))
-          ;; Spare `jsonrpc-shutdown' waiting for a process that won't exit.
-          (delete-process (jsonrpc--process conn))
-          (jsonrpc-shutdown conn t)))))
+          (copilot-test--stop-connection conn t))))
+
+    (it "keeps one events buffer across server restarts"
+      (spy-on 'copilot--command :and-return-value
+              (copilot-test--fake-server "copilot-test-stderr"))
+      (let* ((first (copilot--make-connection))
+             (events (jsonrpc-events-buffer first)))
+        (copilot-test--stop-connection first)
+        (let ((second (copilot--make-connection)))
+          (unwind-protect
+              (progn
+                (expect (jsonrpc-events-buffer second) :to-be events)
+                (expect (buffer-name events) :to-equal "*copilot events*"))
+            (copilot-test--stop-connection second t)))))
+)
 
   (describe "copilot-server-executable"
     :var (lookup-dirs)

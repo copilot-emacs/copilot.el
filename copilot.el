@@ -943,11 +943,18 @@ hanging.  See `copilot--shutdown-server'."
     (when-let* ((stale (get-buffer "*copilot stderr*")))
       (let ((kill-buffer-query-functions nil))
         (kill-buffer stale)))
-    (condition-case nil
-        (funcall make-fn :events-buffer-config `(:size ,copilot-log-max))
-      (invalid-slot-name
-       ;; handle older jsonrpc versions
-       (funcall make-fn :events-buffer-scrollback-size copilot-log-max)))))
+    (let ((config `(:size ,copilot-log-max)))
+      (or (ignore-error invalid-slot-name
+            ;; jsonrpc 1.0.31 makes a new events buffer for each
+            ;; connection unless handed one, so keep logging to the
+            ;; last server's.
+            (funcall make-fn :events-buffer (get-buffer "*copilot events*")
+                     :events-buffer-config config))
+          ;; jsonrpc before 1.0.30
+          (ignore-error invalid-slot-name
+            (funcall make-fn :events-buffer-config config))
+          ;; even older jsonrpc
+          (funcall make-fn :events-buffer-scrollback-size copilot-log-max)))))
 
 (defun copilot--mcp-settings-json ()
   "Return `copilot-mcp-servers' encoded as the server's MCP config string.

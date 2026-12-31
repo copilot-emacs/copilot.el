@@ -1151,7 +1151,8 @@ automatically, browse to %s." user-code verification-uri))
         (copilot--request 'signInConfirm (list :userCode user-code) :timeout 30)
       (jsonrpc-error
        (let ((msg (alist-get 'jsonrpc-error-message (cddr err))))
-         (if (equal msg "Timed out")
+         ;; jsonrpc 1.0.31 says "Timed out after N seconds".
+         (if (and (stringp msg) (string-prefix-p "Timed out" msg))
              ;; A client-side timeout here means the server could not reach
              ;; GitHub, most often a proxy or TLS-inspecting firewall.
              (user-error "Copilot: Timed out waiting for the language server \

@@ -28,6 +28,7 @@
 - Report an accepted next edit suggestion to the language server with `github.copilot.didAcceptNextEditSuggestionItem`, instead of the command the server attaches to it, which is the one for inline completions and dropped the report: the server never learned of the accept, so it didn't widen the edit window for the suggestion after it. ([#574](https://github.com/copilot-emacs/copilot.el/pull/574))
 - Give a cloned indirect buffer (as made by `org-capture`, `org-tree-to-indirect-buffer` or `clone-indirect-buffer`) its own change tracker: one sharing its base buffer's left `track-changes` in an inconsistent state once both were edited, which raised `cl-assertion-failed` errors from a timer and stopped the buffer being synchronized with the language server. ([#558](https://github.com/copilot-emacs/copilot.el/pull/558))
 - Forward the language server's stderr to `*copilot events*` with jsonrpc 1.0.31, which makes a new stderr buffer for each connection: the server was spawned before jsonrpc made it, so it wrote to a buffer jsonrpc never read. ([#581](https://github.com/copilot-emacs/copilot.el/pull/581))
+- Give the proxy and TLS hint again when `copilot-login` times out with jsonrpc 1.0.31, whose timeout error reads "Timed out after 30 seconds" rather than "Timed out", instead of reporting an authentication failure. ([#581](https://github.com/copilot-emacs/copilot.el/pull/581))
 
 ## 0.10.2 (2026-12-10)
 

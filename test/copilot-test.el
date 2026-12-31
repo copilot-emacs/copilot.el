@@ -344,6 +344,11 @@ Return the resulting `user-error' message string."
       (expect (copilot-test--login-with-confirm-error "Timed out")
               :to-match "proxy or a TLS-inspecting"))
 
+    (it "gives the hint for jsonrpc 1.0.31's longer timeout message"
+      (expect (copilot-test--login-with-confirm-error
+               "Timed out after 30 seconds")
+              :to-match "proxy or a TLS-inspecting"))
+
     (it "reports other authentication errors verbatim"
       (expect (copilot-test--login-with-confirm-error "Device code expired")
               :to-match "Authentication failure: Device code expired"))

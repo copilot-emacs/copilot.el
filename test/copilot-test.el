@@ -1581,6 +1581,14 @@ Return the resulting `user-error' message string."
   ;; Workspace root
   ;;
 
+  (describe "copilot--project-root"
+    (it "uses project-roots where project.el has no project-root"
+      ;; As on Emacs 27.2.
+      (spy-on 'project-current :and-return-value '(vc . "/proj/"))
+      (spy-on 'project-roots :and-return-value '("/proj/"))
+      (cl-letf (((symbol-function 'project-root) nil))
+        (expect (copilot--project-root "/proj/src/") :to-equal "/proj/"))))
+
   (describe "copilot--directory-workspace-root"
     (before-each
       (spy-on 'projectile-project-root :and-return-value nil))

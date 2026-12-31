@@ -1348,7 +1348,12 @@ guesses them from the mode's name.  Return nil when that gives none."
   "Return the project.el or Projectile root containing DIRECTORY, or nil."
   (or (and (fboundp 'project-current)
            (when-let* ((proj (project-current nil directory)))
-             (project-root proj)))
+             (if (fboundp 'project-root)
+                 (project-root proj)
+               ;; Emacs 27's project.el predates `project-root'.  Newer
+               ;; ones mark `project-roots' obsolete, but they never get here.
+               (car (with-suppressed-warnings ((obsolete project-roots))
+                      (project-roots proj))))))
       (and (fboundp 'projectile-project-root)
            (projectile-project-root directory))))
 

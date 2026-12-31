@@ -380,11 +380,11 @@ Instruction files are enabled by default. To turn them off, set the correspondin
         '(:github (:copilot (:chat (:codeGeneration (:useInstructionFiles :json-false))))))
 ```
 
-For a more feature-rich chat experience, take a look at [copilot-chat.el](https://github.com/chep/copilot-chat.el).
+For a more feature-rich chat experience, take a look at [gh-copilot-chat.el](https://github.com/chep/gh-copilot-chat.el).
 
 > [!WARNING]
 >
-> `copilot-chat.el` (the chep package) and `copilot.el` both provide an Emacs feature called `copilot-chat`, so they **cannot be installed at the same time**. Having both will cause autoload errors such as "failed to define function copilot-chat-display". If you want to use the chat built into `copilot.el`, make sure `chep/copilot-chat.el` is uninstalled, and vice versa.
+> chep's package used to be called `copilot-chat` (on MELPA too), the name of the chat built into `copilot.el`, so having both installed causes autoload errors such as "failed to define function copilot-chat-display". It's `gh-copilot-chat` now and can be installed alongside `copilot.el`. If you still have the old `copilot-chat` package, remove it.
 
 ### Next Edit Suggestions (NES)
 

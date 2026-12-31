@@ -32,7 +32,7 @@ jobs:
           experimental: true
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - uses: jcs090218/setup-emacs@master
       with:
@@ -79,7 +79,7 @@ jobs:
           experimental: false
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - uses: jcs090218/setup-emacs@master
       with:
@@ -107,7 +107,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - uses: jcs090218/setup-emacs@master
       with:

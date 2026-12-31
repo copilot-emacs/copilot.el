@@ -326,6 +326,8 @@ At each tool confirmation prompt you can answer `yes`, `no`, or `always`; `alway
 
 For the tools copilot.el runs itself, the prompt also offers `edit`, which lets you change the input before the tool runs: the shell command of `run_in_terminal`, the content of `create_file`, or the URLs of `fetch_web_page`. Each opens in a temporary buffer, confirmed with `C-c C-c` or cancelled with `C-c C-k`. The tool then runs once with your edited input. Server-executed and MCP tools do not offer `edit`, since the server does not accept a modified input back.
 
+When Copilot edits a file you have open, the buffer is updated in place (point and undo survive) and saved, so a command it runs next sees the change. A buffer with unsaved changes is left alone and the edit fails, so your own changes are never overwritten or saved along with it.
+
 > [!IMPORTANT]
 >
 > Agent mode only works with a model that can call tools. Some chat models (and whatever default the server resolves when `copilot-chat-model` is `nil`) can't, and then Copilot just describes the commands to run instead of running them, so agent mode looks inactive. Pick a tool-capable model with `M-x copilot-chat-select-model`. copilot.el also warns when it starts an agent-mode conversation whose model lacks tool support.
@@ -697,7 +699,7 @@ A few commonly tweaked variables:
 | `window/showDocument` | Supported | Opens URIs in browser or Emacs |
 | `conversation/context` | Supported | Provides editor context for chat |
 | `conversation/invokeClientToolConfirmation` | Supported | Agent-mode tool confirmation prompt |
-| `conversation/invokeClientTool` | Supported | Runs copilot.el's own tools (`run_in_terminal`, `create_file`, `get_errors`, `fetch_web_page`) |
+| `conversation/invokeClientTool` | Supported | Runs copilot.el's own tools (`run_in_terminal`, `create_file`, `insert_edit_into_file`, `get_errors`, `fetch_web_page`) |
 | `workspace/findFiles` / `workspace/findTextInFiles` | Supported | Agent-mode workspace search via ripgrep |
 | `workspace/readFile` / `workspace/readDirectory` | Supported | Agent-mode file and directory reads |
 | `copilot/watchedFiles` | Supported | Workspace file list for semantic search |

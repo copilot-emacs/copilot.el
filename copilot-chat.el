@@ -1699,6 +1699,93 @@ tool to edit it." file-path)))
       (error
        (copilot-chat--tool-result "error" (error-message-string err))))))
 
+(defun copilot-chat--edit-text (code coding)
+  "Return CODE ready to go into a buffer that is saved with CODING.
+The server reads a file it has no open document for straight from disk,
+so for a file with DOS line endings CODE comes with \"\\r\\n\", which
+would be saved as \"\\r\\r\\n\"."
+  (if (eq (coding-system-eol-type coding) 1)
+      (string-replace "\r\n" "\n" code)
+    code))
+
+(defun copilot-chat--execute-insert-edit (input)
+  "Execute insert_edit_into_file tool with INPUT.
+The server's own edit tools work the edit out and send the whole new
+content of the file as :code.  A buffer visiting the file is updated in
+place, keeping point, markers and undo, and saved; one with unsaved
+changes is left alone, since saving it would write them out too.
+
+The result is the file's new content, which the server hands to the
+model as what to base its next edit on."
+  (let ((file-path (plist-get input :filePath))
+        (code (plist-get input :code)))
+    (copilot-chat--insert-tool-status "insert_edit_into_file"
+                                      (format "Editing: %s" file-path))
+    (condition-case err
+        (let ((buffer (find-buffer-visiting file-path)))
+          (cond
+           ((not (file-name-absolute-p file-path))
+            (copilot-chat--tool-result
+             "error" (format "%s is not an absolute path." file-path)))
+           ((and buffer (buffer-modified-p buffer))
+            (copilot-chat--tool-result
+             "error"
+             (format "%s has unsaved changes in Emacs, which this edit \
+would overwrite.  Ask the user to save or revert them first." file-path)))
+           (buffer
+            (with-current-buffer buffer
+              (unwind-protect
+                  (progn
+                    ;; A command run since may have changed or deleted
+                    ;; the file.  A deleted one is written back, as it
+                    ;; would be with no buffer.
+                    (unless (verify-visited-file-modtime)
+                      ;; The server reads a buffer it has open rather than
+                      ;; the file, so it made the edit against old text.
+                      (when (and (file-exists-p file-path)
+                                 (copilot--doc-opened-p))
+                        (revert-buffer t t t)
+                        (error "%s changed on disk after Emacs read it, so \
+the edit was made against old text.  It's reloaded now: make the edit \
+again" file-path))
+                      (set-visited-file-modtime))
+                    (let ((text (copilot-chat--edit-text
+                                 code buffer-file-coding-system)))
+                      (save-restriction
+                        (widen)
+                        ;; Past a second, replace the text wholesale rather
+                        ;; than diffing it.  Emacs 31 takes the text itself,
+                        ;; and deprecates passing a function.
+                        (replace-region-contents
+                         (point-min) (point-max)
+                         (if (< emacs-major-version 31) (lambda () text) text)
+                         1.0)))
+                    (condition-case err
+                        (save-buffer)
+                      (error
+                       (error "The edit is in the buffer of %s, but saving \
+it failed: %s" file-path (error-message-string err))))
+                    (copilot-chat--tool-result
+                     "success"
+                     (save-restriction
+                       (widen)
+                       (buffer-substring-no-properties (point-min) (point-max)))))
+                ;; Bring the server's copy up to date before it hears back.
+                (when copilot--track-changes-id
+                  (copilot--track-changes-signal copilot--track-changes-id)))))
+           (t
+            (make-directory (file-name-directory file-path) t)
+            (with-temp-file file-path
+              ;; Reading the file first sets `buffer-file-coding-system'
+              ;; to its coding, so it's written back the same way.
+              (when (file-exists-p file-path)
+                (insert-file-contents file-path)
+                (erase-buffer))
+              (insert (copilot-chat--edit-text code buffer-file-coding-system)))
+            (copilot-chat--tool-result "success" code))))
+      (error
+       (copilot-chat--tool-result "error" (error-message-string err))))))
+
 (defun copilot-chat--buffer-diagnostics (path)
   "Return diagnostic strings for the current buffer, labelled with PATH.
 Collect from Flymake and Flycheck whenever they are active (both, if
@@ -1789,6 +1876,7 @@ Dispatch to the appropriate tool and return a LanguageModelToolResult."
     (pcase name
       ("run_in_terminal" (copilot-chat--execute-run-in-terminal input))
       ("create_file" (copilot-chat--execute-create-file input))
+      ("insert_edit_into_file" (copilot-chat--execute-insert-edit input))
       ("get_errors" (copilot-chat--execute-get-errors input))
       ("fetch_web_page" (copilot-chat--execute-fetch-web-page input))
       (_ (copilot-chat--tool-result "error"
@@ -2247,6 +2335,25 @@ altogether when no workspace can be resolved."
                      (list :type "string"
                            :description "The content to write to the file."))
                :required ["filePath" "content"]))
+   ;; The model never sees this one: registering it is what makes the
+   ;; server offer its own `insert_edit_into_file',
+   ;; `replace_string_in_file' and `apply_patch' tools, which call it
+   ;; with the edited file.
+   (list :name "insert_edit_into_file"
+         :description "Replace the content of a file with the given content."
+         :inputSchema
+         (list :type "object"
+               :properties
+               (list :filePath
+                     (list :type "string"
+                           :description "Absolute path of the file to edit.")
+                     :code
+                     (list :type "string"
+                           :description "The whole new content of the file.")
+                     :explanation
+                     (list :type "string"
+                           :description "A short explanation of the edit."))
+               :required ["filePath" "code"]))
    (list :name "get_errors"
          :description "Get diagnostics/errors for the given files."
          :inputSchema

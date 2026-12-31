@@ -27,6 +27,7 @@
 - Let `setopt` and Customize clear `copilot-completion-model`, `copilot-mcp-servers` or a GitHub Enterprise URI in `copilot-lsp-settings` in a running language server, which kept the old value (and the old MCP servers running) until it restarted. ([#572](https://github.com/copilot-emacs/copilot.el/pull/572))
 - Report an accepted next edit suggestion to the language server with `github.copilot.didAcceptNextEditSuggestionItem`, instead of the command the server attaches to it, which is the one for inline completions and dropped the report: the server never learned of the accept, so it didn't widen the edit window for the suggestion after it. ([#574](https://github.com/copilot-emacs/copilot.el/pull/574))
 - Give a cloned indirect buffer (as made by `org-capture`, `org-tree-to-indirect-buffer` or `clone-indirect-buffer`) its own change tracker: one sharing its base buffer's left `track-changes` in an inconsistent state once both were edited, which raised `cl-assertion-failed` errors from a timer and stopped the buffer being synchronized with the language server. ([#558](https://github.com/copilot-emacs/copilot.el/pull/558))
+- Stop the CPU spike at the end of a turn due to busy-waiting in `dbus-call-method` ([#577](https://github.com/copilot-emacs/copilot.el/pull/577))
 
 ## 0.10.2 (2026-12-10)
 

@@ -41,7 +41,7 @@ several times a week. That's a lot of work and not all of it is fun!
 - `compat`
 - `track-changes`
 
-[@github/copilot-language-server][] ships precompiled native binaries for macOS, Linux, and Windows, each on x64 and ARM64.  `copilot-install-server` installs the server with npm whenever it finds npm, and falls back to downloading the native binary for your platform otherwise.  To skip npm and Node.js even when they are around, run `M-x copilot-install-server-native` instead (with `copilot-lsp-server-version` pinned, the native binaries go back to server 1.366.0).  The npm install needs Node.js 22+.  When the `node` first on your `PATH` is older than that (say, an nvm default pinned to an old release), point `copilot-node-executable` at a newer one; both the server and `copilot-install-server` will use it.
+[@github/copilot-language-server][] ships precompiled native binaries for macOS, Linux, and Windows, each on x64 and ARM64.  `copilot-install-server` installs the server with npm whenever it finds npm, and falls back to downloading the native binary for your platform otherwise.  To skip npm and Node.js even when they are around, run `M-x copilot-install-server-native` instead (with `copilot-lsp-server-version` pinned, the native binaries go back to server 1.366.0).  The npm install needs Node.js 22.13 or newer.  When the `node` first on your `PATH` is older than that (say, an nvm default pinned to an old release), point `copilot-node-executable` at a newer one; both the server and `copilot-install-server` will use it.
 
 ## Quick Start
 
@@ -380,11 +380,11 @@ Instruction files are enabled by default. To turn them off, set the correspondin
         '(:github (:copilot (:chat (:codeGeneration (:useInstructionFiles :json-false))))))
 ```
 
-For a more feature-rich chat experience, take a look at [copilot-chat.el](https://github.com/chep/copilot-chat.el).
+For a more feature-rich chat experience, take a look at [gh-copilot-chat.el](https://github.com/chep/gh-copilot-chat.el).
 
 > [!WARNING]
 >
-> `copilot-chat.el` (the chep package) and `copilot.el` both provide an Emacs feature called `copilot-chat`, so they **cannot be installed at the same time**. Having both will cause autoload errors such as "failed to define function copilot-chat-display". If you want to use the chat built into `copilot.el`, make sure `chep/copilot-chat.el` is uninstalled, and vice versa.
+> chep's package used to be called `copilot-chat` (on MELPA too), the name of the chat built into `copilot.el`, so having both installed causes autoload errors such as "failed to define function copilot-chat-display". It's `gh-copilot-chat` now and can be installed alongside `copilot.el`. If you still have the old `copilot-chat` package, remove it.
 
 ### Next Edit Suggestions (NES)
 
@@ -921,7 +921,7 @@ to `nil` to turn the feature off, including the underlying server traffic.
 
 - Make sure you have restarted your Emacs (and rebuild the plugin if necessary) after updating the plugin.
 - Async request errors (e.g. cancelled completions) are logged to `*Messages*` automatically. Check there first for clues.
-- For deeper investigation, enable event logging by customizing `copilot-log-max` (to e.g. 1000) and enable debug log `(setq copilot-server-args '("--stdio" "--debug"))`, then paste related logs from the `*copilot events*`, `*copilot stderr*` and `*copilot-language-server-log*` buffers.
+- For deeper investigation, enable event logging by customizing `copilot-log-max` (to e.g. 1000) and enable debug log `(setq copilot-server-args '("--stdio" "--debug"))`, then paste related logs from the `*copilot events*` buffer (the server's stderr shows up there too, prefixed with `[stderr]`) and the `*copilot-language-server-log*` buffer.
 - If an exception is thrown, please also paste the stack trace (use `M-x toggle-debug-on-error` to enable stack trace).
 
 ## Development
